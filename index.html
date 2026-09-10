@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PetLog · 原型框架</title>
+<style>
+  :root{
+    /* 品牌色：温暖橘 + 数据感中性 */
+    --brand:#FF7A45;
+    --brand-soft:#FFF1EA;
+    --brand-deep:#E8622A;
+    --accent:#2BB6A3;         /* 数据/健康 辅助色 */
+    --accent-soft:#E5F6F3;
+    --ink:#1F2430;
+    --ink-2:#5A6172;
+    --ink-3:#98A0B0;
+    --line:#ECEEF3;
+    --bg:#F5F6F8;
+    --card:#FFFFFF;
+    --warn:#F5A524;
+    --warn-soft:#FFF6E5;
+    --danger:#F04438;
+    --danger-soft:#FEECEB;
+    --ok:#2BB6A3;
+    --radius:18px;
+    --radius-sm:12px;
+    --shadow:0 6px 24px rgba(31,36,48,.06);
+    --shadow-lg:0 12px 40px rgba(31,36,48,.12);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  body{
+    margin:0;background:
+      radial-gradient(1200px 600px at 20% -10%, #FFE9DE 0%, rgba(255,233,222,0) 55%),
+      radial-gradient(1000px 600px at 100% 0%, #E5F6F3 0%, rgba(229,246,243,0) 50%),
+      #EEF0F4;
+    min-height:100vh;color:var(--ink);
+    display:flex;flex-direction:column;align-items:center;padding:32px 16px 60px;
+  }
+
+  /* ===== 页面标题区 ===== */
+  .page-head{text-align:center;max-width:760px;margin-bottom:26px;}
+  .page-head .logo{display:inline-flex;align-items:center;gap:10px;font-weight:800;font-size:26px;letter-spacing:-.5px;}
+  .page-head .logo .paw{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--brand),#FF9E6D);display:grid;place-items:center;font-size:20px;box-shadow:var(--shadow);}
+  .page-head p{color:var(--ink-2);margin:10px 0 0;font-size:14px;}
+  .page-head .tag{display:inline-block;margin-top:12px;font-size:12px;color:var(--brand-deep);background:var(--brand-soft);padding:5px 12px;border-radius:999px;font-weight:600;}
+
+  /* ===== 手机框 ===== */
+  .phone{
+    width:390px;max-width:100%;height:844px;background:var(--bg);
+    border-radius:44px;box-shadow:var(--shadow-lg), 0 0 0 11px #10131A, 0 0 0 13px #2A2F3A;
+    overflow:hidden;position:relative;display:flex;flex-direction:column;
+  }
+  /* 状态栏 */
+  .statusbar{height:50px;flex:0 0 50px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;font-size:13px;font-weight:600;color:var(--ink);position:relative;z-index:5;}
+  .statusbar .r{display:flex;gap:6px;align-items:center;font-size:12px;}
+  .notch{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:120px;height:26px;background:#10131A;border-radius:0 0 16px 16px;z-index:6;}
+
+  /* ===== APP 头部（各页通用） ===== */
+  .appbar{flex:0 0 auto;background:var(--card);padding:6px 18px 12px;position:relative;z-index:4;border-bottom:1px solid var(--line);}
+  .appbar.brandbar{background:linear-gradient(180deg,var(--brand-soft),#fff);}
+  .appbar .row{display:flex;align-items:center;justify-content:space-between;}
+  .pet-switch{display:flex;align-items:center;gap:10px;}
+  .pet-switch .ava{width:40px;height:40px;border-radius:50%;background:#FFE3D2 url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22/>') center/cover;display:grid;place-items:center;font-size:22px;border:2px solid #fff;box-shadow:var(--shadow);}
+  .pet-switch .meta{line-height:1.2;}
+  .pet-switch .meta b{font-size:16px;}
+  .pet-switch .meta span{font-size:11px;color:var(--ink-3);display:block;}
+  .pet-switch .chev{color:var(--ink-3);font-size:12px;}
+  .appbar .title{font-size:20px;font-weight:800;}
+  .appbar .sub{font-size:12px;color:var(--ink-3);margin-top:2px;}
+  .iconbtn{width:38px;height:38px;border-radius:12px;background:var(--bg);display:grid;place-items:center;font-size:18px;color:var(--ink-2);border:none;position:relative;}
+  .iconbtn .dot{position:absolute;top:8px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--danger);border:2px solid var(--card);}
+
+  /* ===== 内容滚动区 ===== */
+  .screen{flex:1;overflow-y:auto;overflow-x:hidden;padding:16px 16px 20px;}
+  .screen::-webkit-scrollbar{display:none;}
+  .view{display:none;}
+  .view.active{display:block;animation:fade .25s ease;}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+  /* ===== 通用元件 ===== */
+  .card{background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px;margin-bottom:14px;}
+  .sec-title{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px;}
+  .sec-title h3{font-size:15px;margin:0;font-weight:700;}
+  .sec-title .more{font-size:12px;color:var(--ink-3);}
+  .prio{display:inline-block;font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;vertical-align:middle;margin-left:6px;}
+  .p0{background:var(--brand-soft);color:var(--brand-deep);}
+  .p1{background:#EEF0FF;color:#5B67E8;}
+  .ph{background:linear-gradient(110deg,#F0F1F4 25%,#F7F8FA 37%,#F0F1F4 63%);background-size:400% 100%;border-radius:10px;}
+  .muted{color:var(--ink-3);font-size:12px;}
+  .chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--bg);color:var(--ink-2);}
+
+  /* 看护 - 直播 */
+  .live{position:relative;border-radius:var(--radius);overflow:hidden;height:210px;background:linear-gradient(135deg,#2A2F3A,#3E4657);color:#fff;display:grid;place-items:center;box-shadow:var(--shadow);}
+  .live .cam-label{position:absolute;top:12px;left:12px;font-size:11px;background:rgba(0,0,0,.35);padding:5px 10px;border-radius:999px;backdrop-filter:blur(4px);}
+  .live .livebadge{position:absolute;top:12px;right:12px;font-size:11px;font-weight:700;background:var(--danger);padding:5px 10px;border-radius:999px;display:flex;align-items:center;gap:5px;}
+  .live .livebadge::before{content:"";width:6px;height:6px;border-radius:50%;background:#fff;}
+  .live .center{text-align:center;opacity:.7;}
+  .live .center .em{font-size:40px;}
+  .live .ctrl{position:absolute;bottom:12px;left:12px;right:12px;display:flex;gap:8px;}
+  .live .ctrl .b{flex:1;background:rgba(255,255,255,.16);backdrop-filter:blur(6px);border-radius:10px;padding:8px;text-align:center;font-size:12px;}
+
+  /* 状态条 */
+  .status-strip{display:flex;align-items:center;gap:12px;}
+  .status-strip .big{font-size:30px;}
+  .status-strip .t b{font-size:16px;}
+  .status-strip .t span{font-size:12px;color:var(--ink-3);display:block;margin-top:2px;}
+
+  /* 告警 */
+  .alert{display:flex;gap:12px;align-items:flex-start;background:var(--warn-soft);border:1px solid #FCE3B0;border-radius:var(--radius-sm);padding:12px;}
+  .alert.danger{background:var(--danger-soft);border-color:#F8C9C5;}
+  .alert .ic{font-size:20px;}
+  .alert .txt b{font-size:13px;}
+  .alert .txt p{margin:2px 0 0;font-size:12px;color:var(--ink-2);}
+
+  /* 安抚按钮组 */
+  .soothe{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
+  .soothe .s{background:var(--bg);border-radius:var(--radius-sm);padding:14px 8px;text-align:center;font-size:12px;font-weight:600;color:var(--ink-2);}
+  .soothe .s .em{font-size:24px;display:block;margin-bottom:6px;}
+  .soothe .s.on{background:var(--brand-soft);color:var(--brand-deep);}
+
+  /* 环境联动条 */
+  .env{display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,var(--accent-soft),#fff);border:1px solid #CFEEE8;border-radius:var(--radius-sm);padding:12px 14px;}
+  .env .em{font-size:22px;}
+  .env .t{flex:1;}
+  .env .t b{font-size:14px;}
+  .env .t span{font-size:11px;color:var(--ink-3);display:block;}
+  .env .sw{width:42px;height:24px;border-radius:999px;background:var(--accent);position:relative;}
+  .env .sw::after{content:"";position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:#fff;}
+
+  /* 时间线 */
+  .timeline{position:relative;padding-left:26px;}
+  .timeline::before{content:"";position:absolute;left:8px;top:6px;bottom:6px;width:2px;background:var(--line);}
+  .tl-item{position:relative;padding:0 0 16px;}
+  .tl-item:last-child{padding-bottom:0;}
+  .tl-item .node{position:absolute;left:-22px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;border:3px solid var(--brand);}
+  .tl-item .node.rest{border-color:var(--accent);}
+  .tl-item .node.play{border-color:var(--warn);}
+  .tl-item .time{font-size:11px;color:var(--ink-3);}
+  .tl-item .act{font-size:13px;font-weight:600;margin-top:1px;}
+
+  /* Vlog */
+  .vlog-hero{position:relative;border-radius:var(--radius);overflow:hidden;height:200px;background:linear-gradient(135deg,#FFB88C,#FF7A45);color:#fff;box-shadow:var(--shadow);display:flex;flex-direction:column;justify-content:flex-end;padding:16px;}
+  .vlog-hero .play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,.9);display:grid;place-items:center;font-size:22px;color:var(--brand-deep);box-shadow:var(--shadow-lg);}
+  .vlog-hero .dur{position:absolute;top:12px;right:12px;font-size:11px;background:rgba(0,0,0,.3);padding:4px 9px;border-radius:999px;}
+  .vlog-hero h4{margin:0;font-size:16px;}
+  .vlog-hero p{margin:4px 0 0;font-size:12px;opacity:.92;}
+  .push-note{display:flex;align-items:center;gap:10px;background:var(--accent-soft);border-radius:var(--radius-sm);padding:10px 12px;font-size:12px;color:#1B7D70;font-weight:600;}
+  .vlog-item{display:flex;gap:12px;align-items:center;}
+  .vlog-item .thumb{width:78px;height:56px;border-radius:12px;flex:0 0 78px;background:linear-gradient(135deg,#E9ECF2,#F5F6F8);display:grid;place-items:center;font-size:22px;}
+  .vlog-item .info b{font-size:13px;}
+  .vlog-item .info p{margin:3px 0 0;font-size:11px;color:var(--ink-3);}
+
+  /* 创作 */
+  .create-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .create-card{border-radius:var(--radius);padding:16px;color:#fff;min-height:118px;display:flex;flex-direction:column;justify-content:space-between;box-shadow:var(--shadow);}
+  .create-card.c1{background:linear-gradient(135deg,#FF7A45,#FF9E6D);}
+  .create-card.c2{background:linear-gradient(135deg,#5B67E8,#8A93F5);grid-column:span 2;flex-direction:row;align-items:center;}
+  .create-card.c3{background:linear-gradient(135deg,#2BB6A3,#5FD4C4);}
+  .create-card .em{font-size:30px;}
+  .create-card b{font-size:15px;display:block;}
+  .create-card span{font-size:11px;opacity:.9;}
+  .style-row{display:flex;gap:8px;overflow-x:auto;padding:2px;}
+  .style-row .st{flex:0 0 auto;text-align:center;font-size:11px;color:var(--ink-2);}
+  .style-row .st .box{width:64px;height:64px;border-radius:14px;background:var(--bg);margin-bottom:5px;display:grid;place-items:center;font-size:24px;border:2px solid transparent;}
+  .style-row .st.on .box{border-color:var(--brand);background:var(--brand-soft);}
+  .work-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+  .work-grid .w{aspect-ratio:1;border-radius:12px;background:var(--bg);display:grid;place-items:center;font-size:22px;}
+
+  /* 档案 */
+  .profile-card{display:flex;gap:14px;align-items:center;background:linear-gradient(120deg,#fff,var(--brand-soft));}
+  .profile-card .ava{width:56px;height:56px;border-radius:50%;background:#FFE3D2;display:grid;place-items:center;font-size:30px;border:3px solid #fff;box-shadow:var(--shadow);}
+  .profile-card .info b{font-size:17px;}
+  .profile-card .info .row{display:flex;gap:8px;margin-top:6px;}
+  .ai-hint{display:flex;gap:10px;align-items:flex-start;background:linear-gradient(120deg,#EEF0FF,#fff);border:1px solid #DDE1FF;border-radius:var(--radius-sm);padding:12px;}
+  .ai-hint .em{font-size:20px;}
+  .ai-hint .t b{font-size:13px;color:#4A55C9;}
+  .ai-hint .t p{margin:3px 0 0;font-size:12px;color:var(--ink-2);}
+  .rec-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+  .rec-card{background:var(--card);border-radius:var(--radius-sm);box-shadow:var(--shadow);padding:14px;}
+  .rec-card .em{font-size:22px;}
+  .rec-card b{font-size:13px;display:block;margin-top:6px;}
+  .rec-card span{font-size:11px;color:var(--ink-3);}
+  .weight-chart{height:90px;display:flex;align-items:flex-end;gap:8px;padding-top:6px;}
+  .weight-chart .bar{flex:1;background:linear-gradient(180deg,#8FE0D5,var(--accent));border-radius:6px 6px 0 0;}
+
+  /* 我的 */
+  .me-head{display:flex;gap:14px;align-items:center;}
+  .me-head .ava{width:54px;height:54px;border-radius:50%;background:linear-gradient(135deg,var(--brand),#FF9E6D);display:grid;place-items:center;font-size:24px;color:#fff;}
+  .me-head b{font-size:17px;}
+  .me-head span{font-size:12px;color:var(--ink-3);}
+  .list-row{display:flex;align-items:center;gap:12px;padding:13px 2px;border-bottom:1px solid var(--line);}
+  .list-row:last-child{border-bottom:none;}
+  .list-row .ic{width:34px;height:34px;border-radius:10px;background:var(--bg);display:grid;place-items:center;font-size:17px;}
+  .list-row .lbl{flex:1;font-size:14px;font-weight:500;}
+  .list-row .val{font-size:12px;color:var(--ink-3);}
+  .list-row .chev{color:var(--ink-3);font-size:13px;}
+
+  /* ===== 底部导航 ===== */
+  .tabbar{flex:0 0 auto;background:rgba(255,255,255,.94);backdrop-filter:blur(12px);border-top:1px solid var(--line);display:flex;padding:8px 6px 22px;position:relative;z-index:5;}
+  .tab{flex:1;background:none;border:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0;color:var(--ink-3);font-size:10px;font-weight:600;cursor:pointer;}
+  .tab .em{font-size:21px;filter:grayscale(1);opacity:.55;transition:.2s;}
+  .tab.active{color:var(--brand-deep);}
+  .tab.active .em{filter:none;opacity:1;transform:translateY(-1px);}
+  .tab.center{position:relative;}
+  .tab.center .em{width:46px;height:46px;border-radius:16px;background:linear-gradient(135deg,var(--brand),#FF9E6D);display:grid;place-items:center;color:#fff;filter:none;opacity:1;box-shadow:0 6px 16px rgba(255,122,69,.4);margin-top:-14px;font-size:22px;}
+  .tab.center.active{color:var(--brand-deep);}
+
+  .hint-foot{margin-top:22px;max-width:390px;text-align:center;color:var(--ink-3);font-size:12px;line-height:1.7;}
+  .hint-foot .k{display:inline-flex;gap:5px;align-items:center;margin:0 6px;}
+  .hint-foot .k i{width:9px;height:9px;border-radius:3px;display:inline-block;}
+</style>
+</head>
+<body>
+
+  <div class="page-head">
+    <div class="logo"><span class="paw">🐾</span> PetLog</div>
+    <p>AI 原生宠物生态平台 · 读懂它的每一天　—　原型框架 v0.1（布局骨架，功能待填充）</p>
+    <span class="tag">点击底部导航切换页面 · 标签 P0 / P1 表示功能优先级</span>
+  </div>
+
+  <div class="phone">
+    <div class="notch"></div>
+    <!-- 状态栏 -->
+    <div class="statusbar">
+      <span>9:41</span>
+      <span class="r">📶 &nbsp;🔋</span>
+    </div>
+
+    <!-- ===== 顶部 APP 头（随页面变化） ===== -->
+    <!-- 看护头 -->
+    <div class="appbar brandbar" data-head="care">
+      <div class="row">
+        <div class="pet-switch">
+          <div class="ava">🐱</div>
+          <div class="meta"><b>可乐</b><span>英国短毛猫 · 3岁</span></div>
+          <span class="chev">▾</span>
+        </div>
+        <button class="iconbtn">🔔<span class="dot"></span></button>
+      </div>
+    </div>
+    <!-- 通用标题头 -->
+    <div class="appbar" data-head="vlog" hidden><div class="row"><div><div class="title">每日 Vlog</div><div class="sub">9月8日 · 星期一</div></div><button class="iconbtn">📅</button></div></div>
+    <div class="appbar" data-head="create" hidden><div class="row"><div><div class="title">AI 创作坊</div><div class="sub">把毛孩变成艺术品</div></div><button class="iconbtn">🖼️</button></div></div>
+    <div class="appbar" data-head="record" hidden><div class="row"><div><div class="title">健康档案</div><div class="sub">可乐的一生数据资产</div></div><button class="iconbtn">⬆️</button></div></div>
+    <div class="appbar" data-head="me" hidden><div class="row"><div class="title">我的</div><button class="iconbtn">⚙️</button></div></div>
+
+    <!-- ===== 屏幕内容 ===== -->
+    <div class="screen">
+
+      <!-- ========== 看护 (P0) ========== -->
+      <section class="view active" data-view="care">
+        <div class="live">
+          <span class="cam-label">📷 客厅摄像头</span>
+          <span class="livebadge">LIVE</span>
+          <div class="center"><div class="em">🎥</div><div>实时画面（Mock 视频）</div></div>
+          <div class="ctrl"><div class="b">🔊 对讲</div><div class="b">📸 抓拍</div><div class="b">⛶ 全屏</div></div>
+        </div>
+
+        <div class="card">
+          <div class="status-strip">
+            <div class="big">😴</div>
+            <div class="t"><b>当前状态：休息中<span class="prio p0">P0 6.1</span></b><span>AI 行为识别 · 更新于 1 分钟前</span></div>
+          </div>
+        </div>
+
+        <div class="sec-title"><h3>异常告警 <span class="prio p0">P0</span></h3><span class="more">全部</span></div>
+        <div class="card" style="padding:12px;display:grid;gap:10px;">
+          <div class="alert danger"><span class="ic">⚠️</span><div class="txt"><b>10:23 检测到持续吠叫</b><p>建议远程安抚，或查看回放片段</p></div></div>
+          <div class="alert"><span class="ic">🍽️</span><div class="txt"><b>08:15 长时间未进食</b><p>已 6 小时未检测到进食行为</p></div></div>
+        </div>
+
+        <div class="sec-title"><h3>远程安抚 <span class="prio p0">P0 6.3</span></h3></div>
+        <div class="card">
+          <div class="soothe">
+            <div class="s on"><span class="em">🎵</span>安抚音乐</div>
+            <div class="s"><span class="em">🐾</span>同类叫声</div>
+            <div class="s"><span class="em">🗣️</span>主人语音</div>
+          </div>
+        </div>
+
+        <div class="sec-title"><h3>环境联动 <span class="prio p1">P1</span></h3></div>
+        <div class="env">
+          <span class="em">🌡️</span>
+          <div class="t"><b>客厅 27.5℃ · 湿度 55%</b><span>AI 体感判断联动空调 · Home Assistant</span></div>
+          <div class="sw"></div>
+        </div>
+
+        <div class="sec-title" style="margin-top:16px;"><h3>今日行为时间线 <span class="prio p0">P0 6.1</span></h3></div>
+        <div class="card">
+          <div class="timeline">
+            <div class="tl-item"><span class="node play"></span><div class="time">11:05</div><div class="act">🧶 玩耍 · 逗猫棒</div></div>
+            <div class="tl-item"><span class="node rest"></span><div class="time">09:30</div><div class="act">😴 窗边晒太阳休息</div></div>
+            <div class="tl-item"><span class="node"></span><div class="time">07:50</div><div class="act">🍽️ 进食 · 约 40g</div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== Vlog (P0) ========== -->
+      <section class="view" data-view="vlog">
+        <div class="sec-title"><h3>今日精选 <span class="prio p0">P0 6.2</span></h3></div>
+        <div class="vlog-hero">
+          <span class="dur">0:38</span>
+          <div class="play">▶</div>
+          <h4>可乐的一天 · 9月8日</h4>
+          <p>今天晒了 2 小时太阳☀️，还追了会儿逗猫棒~ 🎵 配乐：慵懒午后</p>
+        </div>
+        <div class="push-note" style="margin-bottom:14px;">✅ 已通过飞书机器人推送 · 今日 09:30（1/2 条）</div>
+
+        <div class="sec-title"><h3>往期日记</h3><span class="more">日历视图</span></div>
+        <div class="card" style="display:grid;gap:14px;">
+          <div class="vlog-item"><div class="thumb">🎬</div><div class="info"><b>慵懒的周日</b><p>9月7日 · 0:42 · 已推送</p></div></div>
+          <div class="vlog-item"><div class="thumb">🎬</div><div class="info"><b>躲猫猫大师</b><p>9月6日 · 0:35 · 已推送</p></div></div>
+          <div class="vlog-item"><div class="thumb">🎬</div><div class="info"><b>元气早晨</b><p>9月5日 · 0:29 · 已推送</p></div></div>
+        </div>
+      </section>
+
+      <!-- ========== 创作 (P1) ========== -->
+      <section class="view" data-view="create">
+        <div class="sec-title"><h3>创作能力 <span class="prio p1">P1</span></h3></div>
+        <div class="create-grid" style="margin-bottom:16px;">
+          <div class="create-card c1"><span class="em">🎨</span><div><b>宠物头像</b><span>一键生成专属头像</span></div></div>
+          <div class="create-card c3"><span class="em">😹</span><div><b>表情包</b><span>斗图神器</span></div></div>
+          <div class="create-card c2"><span class="em">🖼️</span><div style="margin-left:14px;"><b>定制壁纸</b><span>支持卡通 / 油画 / 赛博 / 水彩 多风格</span></div></div>
+        </div>
+
+        <div class="sec-title"><h3>风格选择</h3></div>
+        <div class="card">
+          <div class="style-row">
+            <div class="st on"><div class="box">🖌️</div>卡通</div>
+            <div class="st"><div class="box">🎭</div>油画</div>
+            <div class="st"><div class="box">🌆</div>赛博</div>
+            <div class="st"><div class="box">💧</div>水彩</div>
+            <div class="st"><div class="box">✏️</div>手绘</div>
+          </div>
+        </div>
+
+        <div class="sec-title"><h3>我的作品</h3><span class="more">全部</span></div>
+        <div class="card">
+          <div class="work-grid">
+            <div class="w">🖼️</div><div class="w">🖼️</div><div class="w">😹</div>
+            <div class="w">🎨</div><div class="w">🖼️</div><div class="w">➕</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ========== 档案 (P0) ========== -->
+      <section class="view" data-view="record">
+        <div class="card profile-card">
+          <div class="ava">🐱</div>
+          <div class="info"><b>可乐</b>
+            <div class="row"><span class="chip">英短</span><span class="chip">♂ 3岁</span><span class="chip">4.2kg</span></div>
+          </div>
+        </div>
+
+        <div class="ai-hint" style="margin-bottom:14px;">
+          <span class="em">🤖</span>
+          <div class="t"><b>AI 健康提示 <span class="prio p0">P0 6.4</span></b><p>体重较上月 +8%，建议关注饮食结构与运动量。</p></div>
+        </div>
+
+        <div class="sec-title"><h3>体重趋势</h3><span class="more">近 6 月</span></div>
+        <div class="card">
+          <div class="weight-chart">
+            <div class="bar" style="height:45%"></div><div class="bar" style="height:52%"></div>
+            <div class="bar" style="height:50%"></div><div class="bar" style="height:60%"></div>
+            <div class="bar" style="height:68%"></div><div class="bar" style="height:80%"></div>
+          </div>
+        </div>
+
+        <div class="sec-title"><h3>档案模块</h3></div>
+        <div class="rec-grid">
+          <div class="rec-card"><span class="em">💉</span><b>疫苗记录</b><span>下次：11月20日</span></div>
+          <div class="rec-card"><span class="em">🩺</span><b>体检报告</b><span>最近：8月10日</span></div>
+          <div class="rec-card"><span class="em">🐛</span><b>驱虫记录</b><span>体内外 · 已更新</span></div>
+          <div class="rec-card"><span class="em">🥣</span><b>饮食记录</b><span>皇家 · 40g/餐</span></div>
+          <div class="rec-card"><span class="em">🏥</span><b>就医记录</b><span>2 条历史</span></div>
+          <div class="rec-card"><span class="em">📤</span><b>一键导出</b><span>就医 / 寄养调取</span></div>
+        </div>
+      </section>
+
+      <!-- ========== 我的 ========== -->
+      <section class="view" data-view="me">
+        <div class="card me-head">
+          <div class="ava">👤</div>
+          <div><b>梁欣</b><br><span>飞书已绑定 · 3 只宠物</span></div>
+        </div>
+
+        <div class="sec-title"><h3>我的宠物</h3><span class="more">管理</span></div>
+        <div class="card" style="display:flex;gap:14px;">
+          <div style="text-align:center;font-size:12px;"><div style="width:52px;height:52px;border-radius:50%;background:#FFE3D2;display:grid;place-items:center;font-size:26px;margin-bottom:5px;">🐱</div>可乐</div>
+          <div style="text-align:center;font-size:12px;"><div style="width:52px;height:52px;border-radius:50%;background:#E5F6F3;display:grid;place-items:center;font-size:26px;margin-bottom:5px;">🐶</div>豆豆</div>
+          <div style="text-align:center;font-size:12px;color:var(--ink-3);"><div style="width:52px;height:52px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:24px;margin-bottom:5px;">➕</div>添加</div>
+        </div>
+
+        <div class="sec-title"><h3>设备与联动 <span class="prio p1">P1</span></h3></div>
+        <div class="card" style="padding:4px 14px;">
+          <div class="list-row"><span class="ic">📷</span><span class="lbl">摄像头管理</span><span class="val">客厅 · 在线</span><span class="chev">›</span></div>
+          <div class="list-row"><span class="ic">❄️</span><span class="lbl">智能家居联动控温</span><span class="val">已连接</span><span class="chev">›</span></div>
+          <div class="list-row"><span class="ic">🏠</span><span class="lbl">Home Assistant</span><span class="val">配置</span><span class="chev">›</span></div>
+        </div>
+
+        <div class="sec-title"><h3>推送与通知</h3></div>
+        <div class="card" style="padding:4px 14px;">
+          <div class="list-row"><span class="ic">💬</span><span class="lbl">飞书推送设置</span><span class="val">1–2 条/日</span><span class="chev">›</span></div>
+          <div class="list-row"><span class="ic">⏰</span><span class="lbl">告警免打扰时段</span><span class="val">23:00–07:00</span><span class="chev">›</span></div>
+        </div>
+
+        <div class="card" style="padding:4px 14px;">
+          <div class="list-row"><span class="ic">👥</span><span class="lbl">家庭成员共享</span><span class="chev">›</span></div>
+          <div class="list-row"><span class="ic">❓</span><span class="lbl">帮助与反馈</span><span class="chev">›</span></div>
+          <div class="list-row"><span class="ic">ℹ️</span><span class="lbl">关于 PetLog</span><span class="val">v0.1</span><span class="chev">›</span></div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- ===== 底部导航 ===== -->
+    <nav class="tabbar">
+      <button class="tab active" data-tab="care"><span class="em">🏠</span>看护</button>
+      <button class="tab" data-tab="vlog"><span class="em">🎬</span>Vlog</button>
+      <button class="tab center" data-tab="create"><span class="em">✨</span>创作</button>
+      <button class="tab" data-tab="record"><span class="em">📋</span>档案</button>
+      <button class="tab" data-tab="me"><span class="em">👤</span>我的</button>
+    </nav>
+  </div>
+
+  <div class="hint-foot">
+    <span class="k"><i style="background:var(--brand)"></i>P0 核心功能</span>
+    <span class="k"><i style="background:#5B67E8"></i>P1 演进功能</span>
+    <br>各页面为「布局骨架」，确认框架后再填充具体功能与真实数据
+  </div>
+
+<script>
+  const tabs = document.querySelectorAll('.tab');
+  const views = document.querySelectorAll('.view');
+  const heads = document.querySelectorAll('.appbar');
+  tabs.forEach(t=>{
+    t.addEventListener('click',()=>{
+      const name = t.dataset.tab;
+      tabs.forEach(x=>x.classList.toggle('active',x===t));
+      views.forEach(v=>v.classList.toggle('active',v.dataset.view===name));
+      heads.forEach(h=>h.hidden = (h.dataset.head!==name));
+      document.querySelector('.screen').scrollTop = 0;
+    });
+  });
+</script>
+</body>
+</html>
