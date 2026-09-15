@@ -8,6 +8,7 @@ import { installFlushOnBackground, load, save } from './persist';
 import {
   Alert,
   Artwork,
+  HealthInsight,
   HealthModule,
   HealthProfile,
   HealthRecord,
@@ -79,9 +80,11 @@ function persist(): void {
  */
 export const ready: Promise<void> = (async () => {
   installFlushOnBackground();
-  const saved = await load<StoreState>();
-  if (saved) {
-    Object.assign(state, saved);
+  const loaded = await load<StoreState>();
+  if (loaded) {
+    Object.assign(state, loaded.data);
+    // 迁移而来的旧数据立即落盘为新 schema，避免下次启动重复迁移。
+    if (loaded.migrated) persist();
   } else {
     persist();
   }
@@ -96,7 +99,7 @@ export function addPet(input: Omit<Pet, 'id'>): Pet {
   state.timelineByPet[pet.id] = [];
   state.healthByPet[pet.id] = {
     petId: pet.id,
-    aiHint: '正在收集健康数据，稍后为你生成提示~',
+    insight: null,
     weightLog: pet.weightKg ? [{ date: today(), kg: pet.weightKg }] : [],
     modules: seed.healthByPet.cola.modules.map((m) => ({ ...m })),
     records: [],
@@ -197,7 +200,9 @@ export function updateHealthRecord(
 ): HealthRecord | undefined {
   const rec = state.healthByPet[petId]?.records.find((r) => r.id === id);
   if (!rec) return undefined;
-  Object.assign(rec, patch);
+  // kind / moduleId 不可改：防止调用方把记录挪到别的类型/模块。
+  const { kind: _kind, ...rest } = patch as Partial<HealthRecord>;
+  Object.assign(rec, rest);
   persist();
   return clone(rec);
 }
@@ -235,17 +240,60 @@ export function deleteHealthModule(petId: string, moduleId: string): void {
   persist();
 }
 
+/** 同步宠物档案的「当前体重」= 最新一条体重记录。 */
+function syncPetWeight(petId: string): void {
+  const profile = state.healthByPet[petId];
+  const pet = state.pets.find((p) => p.id === petId);
+  if (!profile || !pet || profile.weightLog.length === 0) return;
+  pet.weightKg = profile.weightLog[profile.weightLog.length - 1].kg;
+}
+
 export function addWeightEntry(petId: string, entry: WeightEntry): WeightEntry | undefined {
   const profile = state.healthByPet[petId];
   if (!profile) return undefined;
   profile.weightLog = [...profile.weightLog, entry]
     .sort((a, b) => a.date.localeCompare(b.date))
     .slice(-24); // 最多留最近 24 条，足够覆盖近一年趋势
-  // 同步宠物档案当前体重
-  const pet = state.pets.find((p) => p.id === petId);
-  if (pet) pet.weightKg = entry.kg;
+  syncPetWeight(petId);
   persist();
   return clone(entry);
+}
+
+/** 编辑一条体重记录（按原日期定位）。重新排序后同步当前体重。 */
+export function updateWeightEntry(
+  petId: string,
+  originalDate: string,
+  entry: WeightEntry,
+): WeightEntry | undefined {
+  const profile = state.healthByPet[petId];
+  if (!profile) return undefined;
+  const idx = profile.weightLog.findIndex((e) => e.date === originalDate);
+  if (idx < 0) return undefined;
+  profile.weightLog[idx] = entry;
+  profile.weightLog = profile.weightLog
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-24);
+  syncPetWeight(petId);
+  persist();
+  return clone(entry);
+}
+
+export function deleteWeightEntry(petId: string, date: string): void {
+  const profile = state.healthByPet[petId];
+  if (!profile) return;
+  profile.weightLog = profile.weightLog.filter((e) => e.date !== date);
+  syncPetWeight(petId); // 删掉最新条时回退到次新
+  persist();
+}
+
+/** 写入 AI 分析结果（由 api 层的 refreshHealthInsight 调用）。 */
+export function setHealthInsight(petId: string, insight: HealthInsight): HealthInsight | undefined {
+  const profile = state.healthByPet[petId];
+  if (!profile) return undefined;
+  profile.insight = insight;
+  persist();
+  return clone(insight);
 }
 
 // ---------------------------------------------------------------- Care
