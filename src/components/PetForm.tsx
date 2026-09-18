@@ -8,6 +8,8 @@ import { Field, PrimaryButton, Segmented, SheetActions, Stepper, GhostButton } f
 import { Sheet } from './Sheet';
 
 type Draft = Omit<Pet, 'id'>;
+/** 绝育三态：Segmented 单选，提交时映射 boolean | undefined。 */
+type NeuteredChoice = 'unknown' | 'yes' | 'no';
 
 const EMPTY: Draft = {
   name: '',
@@ -18,6 +20,16 @@ const EMPTY: Draft = {
   weightKg: 4,
   avatar: '🐱',
 };
+
+const NEUTERED_OPTS: { value: NeuteredChoice; label: string }[] = [
+  { value: 'unknown', label: '未知' },
+  { value: 'yes', label: '已绝育' },
+  { value: 'no', label: '未绝育' },
+];
+
+function neuteredToChoice(v: boolean | undefined): NeuteredChoice {
+  return v === true ? 'yes' : v === false ? 'no' : 'unknown';
+}
 
 export function PetForm({
   visible,
@@ -84,6 +96,17 @@ export function PetForm({
           { value: 'female', label: '母 ♀' },
         ]}
         onChange={(v) => setDraft((d) => ({ ...d, sex: v }))}
+      />
+      <Segmented
+        label="绝育"
+        value={neuteredToChoice(draft.neutered)}
+        options={NEUTERED_OPTS}
+        onChange={(v) =>
+          setDraft((d) => ({
+            ...d,
+            neutered: v === 'yes' ? true : v === 'no' ? false : undefined,
+          }))
+        }
       />
       <Stepper
         label="年龄"

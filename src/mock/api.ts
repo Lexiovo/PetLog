@@ -8,6 +8,7 @@
  */
 import * as db from './data';
 import * as store from './store';
+import { generateHealthInsight, HealthInsightInput } from '../services/ai';
 import {
   Alert,
   ArtStyle,
@@ -15,6 +16,7 @@ import {
   CameraFeed,
   CreateAbility,
   Environment,
+  HealthInsight,
   HealthModule,
   HealthProfile,
   HealthRecord,
@@ -41,15 +43,42 @@ async function read<T>(select: () => T): Promise<T> {
   return clone(select());
 }
 
-/** 按记录计算各模块 detail（条数 / 最近日期），避免与底层记录漂移。 */
+/** 按记录计算各模块 detail（条数 / 最近日期），避免与底层记录漂移。
+ *  体重模块的数据源是 weightLog（非 records），需特判。 */
 function withComputedDetails(profile: HealthProfile): HealthProfile {
   const modules: HealthModule[] = profile.modules.map((m) => {
+    if (m.id === 'weight') {
+      const log = profile.weightLog;
+      if (log.length === 0) return { ...m, detail: '点击添加记录' };
+      const latest = log.map((e) => e.date).sort()[log.length - 1];
+      return { ...m, detail: `${log.length} 条 · 最近 ${latest}` };
+    }
     const recs = profile.records.filter((r) => r.moduleId === m.id);
     if (recs.length === 0) return { ...m };
     const latest = recs.map((r) => r.date).sort()[recs.length - 1];
     return { ...m, detail: `${recs.length} 条 · 最近 ${latest}` };
   });
   return { ...profile, modules };
+}
+
+/** 从内存态组装 AI 分析入参快照（纯数据，服务层不反向依赖 api/store）。 */
+function buildInsightInput(petId: string): HealthInsightInput | null {
+  const pet = store.state.pets.find((p) => p.id === petId);
+  const profile = store.state.healthByPet[petId];
+  if (!pet || !profile) return null;
+  return {
+    pet: {
+      name: pet.name,
+      species: pet.species,
+      breed: pet.breed,
+      ageYears: pet.ageYears,
+      weightKg: pet.weightKg,
+      neutered: pet.neutered,
+    },
+    today: store.today(),
+    weightLog: clone(profile.weightLog),
+    records: clone(profile.records),
+  };
 }
 
 export const api = {
@@ -182,6 +211,29 @@ export const api = {
   async addWeightEntry(petId: string, entry: WeightEntry): Promise<WeightEntry | undefined> {
     await store.ready;
     return store.addWeightEntry(petId, entry);
+  },
+  async updateWeightEntry(
+    petId: string,
+    originalDate: string,
+    entry: WeightEntry,
+  ): Promise<WeightEntry | undefined> {
+    await store.ready;
+    return store.updateWeightEntry(petId, originalDate, entry);
+  },
+  async deleteWeightEntry(petId: string, date: string): Promise<void> {
+    await store.ready;
+    store.deleteWeightEntry(petId, date);
+  },
+  /**
+   * 重新生成 AI 健康分析（仅用户显式触发，不随数据变更自动重算）。
+   * provider=mock 时本地规则即时返回；deepseek 时走真实 LLM，失败抛错给 UI。
+   */
+  async refreshHealthInsight(petId: string): Promise<HealthInsight | undefined> {
+    await store.ready;
+    const input = buildInsightInput(petId);
+    if (!input) return undefined;
+    const insight = await generateHealthInsight(input);
+    return store.setHealthInsight(petId, insight);
   },
 
   // ---------------------------------------------------------------- Care 写

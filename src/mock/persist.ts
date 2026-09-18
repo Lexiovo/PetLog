@@ -2,29 +2,33 @@
  * AsyncStorage 薄封装：只被 store.ts 使用，UI / 屏幕不直接接触。
  * 换真实后端时，本文件与 store.ts 一并删除。
  *
- * - 带 schemaVersion：模型结构变更后旧 blob 直接判为失效 → 重种，避免崩溃。
+ * - 带 schemaVersion：旧版本走迁移链升级（migrate.ts），未知版本重种，避免崩溃。
  * - 防抖持久化：连续编辑合并为一次写盘。
  * - 切后台立即 flush：避免防抖窗口内 App 被杀丢掉最后一次编辑。
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
+import { migrateV2ToV3 } from './migrate';
 
 const KEY = 'petlog:store';
-export const SCHEMA_VERSION = 2; // v2: 新增 materials / 自定义模块 / 饮食状态 / 12 个月体重
+export const SCHEMA_VERSION = 3; // v3: 结构化记录字段 / 体重·体温·排便模块 / AI insight
 
 interface Envelope<T> {
   v: number;
   data: T;
 }
 
-/** 读取持久化数据；无 / 解析失败 / schema 不符都返回 null(交由 store 重种)。 */
-export async function load<T>(): Promise<T | null> {
+/** 读取持久化数据；无 / 解析失败 / 未知 schema 都返回 null(交由 store 重种)。
+ *  旧版本数据走迁移链升级，返回 migrated=true 提示调用方落一次盘。 */
+export async function load<T>(): Promise<{ data: T; migrated: boolean } | null> {
   try {
     const raw = await AsyncStorage.getItem(KEY);
     if (!raw) return null;
-    const env = JSON.parse(raw) as Envelope<T>;
-    if (!env || env.v !== SCHEMA_VERSION) return null;
-    return env.data;
+    const env = JSON.parse(raw) as Envelope<Record<string, unknown>>;
+    if (!env) return null;
+    if (env.v === SCHEMA_VERSION) return { data: env.data as T, migrated: false };
+    if (env.v === 2) return { data: migrateV2ToV3(env.data) as T, migrated: true };
+    return null;
   } catch {
     return null;
   }

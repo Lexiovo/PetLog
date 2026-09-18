@@ -1,0 +1,90 @@
+/**
+ * v2 → v3 数据迁移。纯函数，无 IO。
+ * v3 变更：记录补 kind 结构化字段、新增体重/体温/排便模块、
+ * aiHint 静态文案升级为 insight 结构化分析结果。
+ */
+import {
+  HealthInsight,
+  HealthModule,
+  HealthProfile,
+  HealthRecord,
+  RecordKind,
+} from './types';
+
+/** 预设模块 id → 记录类型。自定义模块 / 未知 id → 'note'。 */
+const KIND_BY_MODULE: Record<string, RecordKind> = {
+  vaccine: 'vaccine',
+  deworm: 'deworm',
+  diet: 'diet',
+  exam: 'exam',
+  medical: 'medical',
+  temp: 'temp',
+  poop: 'poop',
+};
+
+/** v3 新增的预设模块（迁移时插到「一键导出」之前）。 */
+const NEW_MODULES: HealthModule[] = [
+  { id: 'weight', emoji: '⚖️', title: '体重记录', detail: '趋势与历史' },
+  { id: 'temp', emoji: '🌡️', title: '体温记录', detail: '点击添加记录' },
+  { id: 'poop', emoji: '💩', title: '排便记录', detail: '1 便秘 … 5 稀便' },
+];
+
+/** 从旧 note 里提取「下次 YYYY-MM-DD」作为结构化到期日。 */
+const NEXT_DUE_RE = /下次\s*(\d{4}-\d{2}-\d{2})/;
+
+function migrateRecord(r: HealthRecord): HealthRecord {
+  const kind = r.kind ?? KIND_BY_MODULE[r.moduleId] ?? 'note';
+  const next: HealthRecord = { ...r, kind };
+  if ((kind === 'vaccine' || kind === 'deworm') && !next.nextDueDate && r.note) {
+    const m = r.note.match(NEXT_DUE_RE);
+    if (m) next.nextDueDate = m[1];
+  }
+  return next;
+}
+
+function migrateProfile(p: HealthProfile): HealthProfile {
+  // aiHint → insight：旧静态文案包成一条 mock 摘要。
+  const legacyHint = (p as unknown as { aiHint?: string }).aiHint;
+  const insight: HealthInsight | null = legacyHint
+    ? {
+        summary: legacyHint,
+        score: 7.0,
+        priority: 'P1',
+        signals: [],
+        generatedAt: new Date().toISOString(),
+        source: 'mock',
+      }
+    : null;
+
+  const modules = [...p.modules];
+  for (const m of NEW_MODULES) {
+    if (!modules.some((x) => x.id === m.id)) {
+      const exportIdx = modules.findIndex((x) => x.id === 'export');
+      if (exportIdx >= 0) modules.splice(exportIdx, 0, { ...m });
+      else modules.push({ ...m });
+    }
+  }
+
+  const records = (p.records ?? []).map(migrateRecord);
+
+  return {
+    petId: p.petId,
+    insight,
+    weightLog: p.weightLog ?? [],
+    modules,
+    records,
+  };
+}
+
+/**
+ * 把 v2 的 StoreState 升级为 v3。
+ * 注意：Object.assign(state, result) 是浅合并，这里必须物化每个新增嵌套键。
+ */
+export function migrateV2ToV3(data: Record<string, unknown>): Record<string, unknown> {
+  const healthIn = (data.healthByPet ?? {}) as Record<string, HealthProfile>;
+  const healthOut: Record<string, HealthProfile> = {};
+  for (const [petId, profile] of Object.entries(healthIn)) {
+    healthOut[petId] = migrateProfile(profile);
+  }
+  return { ...data, healthByPet: healthOut };
+}
