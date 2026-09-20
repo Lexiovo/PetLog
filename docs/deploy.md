@@ -1,0 +1,75 @@
+# PetLog 部署手册（内网部署平台）
+
+> 任务背景：内网部署平台熟悉（操作需本人登录平台完成，本文为操作手册）。
+
+## 1. 架构与容器
+
+docker-compose 定义两个服务（见仓库根目录 `docker-compose.yml`）：
+
+| 服务 | 构建上下文 | 端口 | 说明 |
+|---|---|---|---|
+| `api` | `backend/`（Dockerfile：python:3.12-slim + uvicorn） | 8000 | FastAPI 后端，健康检查 `GET /api/health` |
+| `web` | `.`（已有前端 Dockerfile，node 镜像 + expo web） | 8080 | Expo Web 前端，`EXPO_PUBLIC_API_BASE_URL` 指向 api |
+
+## 2. 本地验证（发布前必做）
+
+```bash
+docker compose up --build
+# 后端健康检查
+curl http://localhost:8000/api/health   # {"ok":true,"service":"petlog-api"}
+# 接口冒烟
+curl http://localhost:8000/api/pets     # 返回 cola/doudou
+# 前端
+open http://localhost:8080              # 档案页应显示后端种子数据
+```
+
+浏览器 DevTools 控制台应打印 `[PetLog api] data source: backend http://localhost:8000`。
+
+## 3. 环境变量清单
+
+后端（`backend/.env`，模板见 `backend/.env.example`）：
+
+| 变量 | 默认 | 说明 |
+|---|---|---|
+| `DATABASE_URL` | `sqlite:///./petlog.db` | MySQL：`mysql+pymysql://user:pass@host:3306/petlog?charset=utf8mb4` |
+| `AI_PROVIDER` | `mock` | mock / deepseek |
+| `DEEPSEEK_API_KEY` | 空 | 仅后端持有，不进前端 bundle |
+| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
+| `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
+| `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | ~~Home Assistant~~（方案 C 已弃用，保留不影响运行） |
+| `XIAOMI_USER` / `XIAOMI_PASS` | 空 | 米家云演示账号（方案 C，真实控制米家设备） |
+| `XIAOMI_SERVER` | `cn` | 小米云区域 |
+| `XIAOMI_AC_DID` | 空 | 空调伴侣 did（`python -m scripts.xiaomi_probe` 查询） |
+| `XIAOMI_SENSOR_DID` | 空 | 温湿度计 did（可选，AI 巡检真实读数） |
+| `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
+| `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
+
+前端（构建时注入）：
+
+| 变量 | 说明 |
+|---|---|
+| `EXPO_PUBLIC_API_BASE_URL` | 后端地址，如 `http://内网域名:端口`；**不设置则前端走本地 mock** |
+
+## 4. 内网部署平台操作 checklist
+
+1. **登录平台**（地址/账号：向云端同学或导师获取）
+2. **镜像构建/推送**：
+   ```bash
+   docker build -t <registry>/petlog-api:latest ./backend
+   docker build -t <registry>/petlog-web:latest .
+   docker push <registry>/petlog-api:latest
+   docker push <registry>/petlog-web:latest
+   ```
+3. **创建应用**：api 与 web 各建一个（或按平台规范一个应用两个组件）
+4. **配置环境变量**：api 配上表变量（生产 `AI_PROVIDER=deepseek` 时务必配 key）；web 配 `EXPO_PUBLIC_API_BASE_URL` 为 api 的内网访问地址
+5. **存储**：生产建议 MySQL（平台申请实例）→ `DATABASE_URL` 指过去；SQLite 仅限单实例演示（容器重建数据会丢，除非挂 volume）
+6. **健康检查**：api 配 `GET /api/health`
+7. **端口/域名**：按平台流程申请，记下 api 与 web 的最终访问地址
+8. **发布后验证**：手机 Expo Go / 浏览器打开 web 地址 → 控制台确认 data source 是 backend → 健康档案增删改一条记录 → 刷新仍在（数据已落库）
+
+## 5. 已知注意点
+
+- **数据迁移**：首次连上新库时后端自动建表 + 种子（cola/doudou 演示数据）；正式用户数据接入后，种子逻辑检测到库非空即跳过
+- **CORS**：后端开发期放开全部来源；正式上线建议在 `backend/app/main.py` 把 `allow_origins` 收紧为 web 的实际域名
+- **SQLite → MySQL**：models.py 用标准 SQL 类型，切换只改 `DATABASE_URL`；无旧数据迁移需求（当前只有演示数据）
+- **分工边界**：云端 API 部署/网关策略以云端同学的云端任务为准，本手册的平台操作可与他合并为一次发布

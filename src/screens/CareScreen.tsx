@@ -64,6 +64,7 @@ export function CareScreen() {
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
+  const [climateBusy, setClimateBusy] = useState(false);
 
   // 摄像头交互态（纯前端）
   const [talking, setTalking] = useState(false);
@@ -88,9 +89,30 @@ export function CareScreen() {
   async function onToggleAc() {
     const next = !acValue;
     setAcLocal(next); // 乐观切换
-    await api.toggleAc(next);
-    refresh();
-    toast(next ? '已开启空调联动' : '已关闭空调联动');
+    try {
+      await api.toggleAc(next);
+      refresh();
+      toast(next ? '已开启空调联动' : '已关闭空调联动');
+    } catch {
+      setAcLocal(!next); // 米家云控制失败 → 回滚
+      toast('空调控制失败，请检查米家云配置');
+    }
+  }
+
+  /** AI 体感巡检：室温 → AI 判断 → 真实开关空调（米家 App 可同步验证）。 */
+  async function onClimateAuto() {
+    if (climateBusy) return;
+    setClimateBusy(true);
+    try {
+      const res = await api.climateAuto();
+      const mode = res.control === 'xiaomi-cloud' ? '米家云真实控制' : '本地 mock';
+      toast(`${res.detail} → 空调${res.acOn ? '开启' : '关闭'} · ${mode}`, 'sparkles');
+      refresh();
+    } catch {
+      toast('AI 巡检失败，请检查后端配置');
+    } finally {
+      setClimateBusy(false);
+    }
   }
 
   function onTalk() {
@@ -238,6 +260,9 @@ export function CareScreen() {
             ) : (
               <Skeleton height={30} />
             )}
+            <TouchableOpacity activeOpacity={0.7} onPress={onClimateAuto} disabled={climateBusy}>
+              <Text style={styles.climateBtn}>{climateBusy ? '🤖 AI 巡检中…' : '🤖 AI 联动巡检'}</Text>
+            </TouchableOpacity>
           </View>
           <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
@@ -507,6 +532,12 @@ const styles = StyleSheet.create({
   envEm: { fontSize: 22 },
   envTitle: { fontSize: 14, fontWeight: '700', color: colors.ink },
   envSub: { fontSize: 11, color: colors.ink3, marginTop: 2 },
+  climateBtn: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.brandDeep,
+    marginTop: 6,
+  },
   switch: { width: 42, height: 24, borderRadius: 12, justifyContent: 'center', paddingHorizontal: 2 },
   switchOn: { backgroundColor: colors.accent },
   switchOff: { backgroundColor: colors.ink3 },

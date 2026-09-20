@@ -50,9 +50,26 @@ petlog/
 
 ## 接真后端
 
-只改 `src/mock/api.ts`：把每个函数体从 `delay(假数据)` 换成 `fetch(...)`，
-返回结构对齐 `src/mock/types.ts` 即可，**UI 与调用方无需改动**。
+后端代码在 `backend/`（Python + FastAPI + SQLite/MySQL），接口字段与 `src/mock/types.ts` 同构。
+
+**双模式**：配置 `EXPO_PUBLIC_API_BASE_URL` 后前端走真实后端；不配置则自动回退本地 mock（演示不依赖后端）。
+
+```bash
+# 1. 起后端
+cd backend && pip install -r requirements.txt
+uvicorn app.main:app --port 8000     # 健康检查 http://localhost:8000/api/health
+
+# 2. 起前端（指向后端）
+cd .. && EXPO_PUBLIC_API_BASE_URL=http://localhost:8000 npx expo start
+# 手机 Expo Go 联调：把地址换成电脑局域网 IP，如 http://192.168.1.100:8000
+```
+
+- 接口测试：`cd backend && python -m pytest tests/`
+- Docker 一键起前后端：`docker compose up --build`（api:8000 / web:8080）
+- 部署手册与环境变量：`docs/deploy.md`
+- 空调控制架构（HA 公网/内网）：`docs/architecture/ha-ac-control.md`
+- AI 分析：配 `AI_PROVIDER=deepseek` + key（`backend/.env`）即切换真实 DeepSeek，key 不进前端 bundle
 
 ## 说明
 
-后端与算法暂为 Mock。数据、告警、Vlog、健康档案、环境温度均为假数据 + 模拟延迟。
+Vlog、创作、物料等仍为 Mock + 模拟延迟。健康档案与看护模块已接后端（双模式），数据、告警、健康记录、环境温度等种子数据见 `backend/app/seed.py` 与 `src/mock/data.ts`。

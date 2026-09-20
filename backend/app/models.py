@@ -1,0 +1,152 @@
+"""
+ORM 模型。
+⚠️ 表结构待与云端同学的「后端数据库设计」评审对齐后定稿；定稿前字段可改。
+命名：DB 列 snake_case，API 层 camelCase（schemas.py 统一映射）。
+日期均为 YYYY-MM-DD 字符串，与前端 types.ts 约定一致。
+"""
+import uuid
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    UniqueConstraint,
+)
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+def uid(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:10]}"
+
+
+class Pet(Base):
+    __tablename__ = "pets"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("pet"))
+    name: Mapped[str] = mapped_column(String(80))
+    species: Mapped[str] = mapped_column(String(10))  # cat | dog
+    breed: Mapped[str] = mapped_column(String(80))
+    sex: Mapped[str] = mapped_column(String(10))  # male | female
+    age_years: Mapped[float] = mapped_column(Float)
+    weight_kg: Mapped[float] = mapped_column(Float)
+    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    neutered: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # None=未知
+
+
+class HealthProfile(Base):
+    __tablename__ = "health_profiles"
+
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
+    # HealthInsight 整体存 JSON（与前端 types.ts 同构），null=尚未生成
+    insight: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    ai_hint: Mapped[str | None] = mapped_column(String(500), nullable=True)  # 兼容 v2 迁移
+
+
+class HealthModule(Base):
+    """预设模块 id（weight/vaccine/…）在各宠物间复用，主键为 (pet_id, id)。"""
+
+    __tablename__ = "health_modules"
+
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    emoji: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(80))
+    detail: Mapped[str] = mapped_column(String(120), default="")
+    custom: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class HealthRecord(Base):
+    __tablename__ = "health_records"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("rec"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    module_id: Mapped[str] = mapped_column(String(40), index=True)
+    kind: Mapped[str] = mapped_column(String(20), default="note")
+    title: Mapped[str] = mapped_column(String(120))
+    date: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    food_status: Mapped[str | None] = mapped_column(String(10), nullable=True)  # current|past
+    temp_c: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stool_score: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-5
+    deworm_scope: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    next_due_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+
+class WeightEntry(Base):
+    __tablename__ = "weight_entries"
+    __table_args__ = (UniqueConstraint("pet_id", "date", name="uq_weight_pet_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    date: Mapped[str] = mapped_column(String(10))
+    kg: Mapped[float] = mapped_column(Float)
+
+
+class Alert(Base):
+    __tablename__ = "alerts"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("alt"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    level: Mapped[str] = mapped_column(String(10))  # warn | danger
+    icon: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str] = mapped_column(String(120))
+    desc: Mapped[str] = mapped_column(String(300), default="")
+    time: Mapped[str] = mapped_column(String(10))  # HH:mm
+    dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TimelineEvent(Base):
+    __tablename__ = "timeline_events"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("tl"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    time: Mapped[str] = mapped_column(String(10))  # HH:mm
+    type: Mapped[str] = mapped_column(String(20))  # BehaviorType
+    icon: Mapped[str] = mapped_column(String(10))
+    act: Mapped[str] = mapped_column(String(120))
+
+
+class CareStatus(Base):
+    """宠物行为状态（数据源后续接行为识别模型，先落库）。"""
+
+    __tablename__ = "care_status"
+
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
+    emoji: Mapped[str] = mapped_column(String(10), default="🐾")
+    label: Mapped[str] = mapped_column(String(40), default="未知")
+    behavior: Mapped[str] = mapped_column(String(20), default="rest")
+    source: Mapped[str] = mapped_column(String(40), default="AI 行为识别")
+    updated_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
+class SootheOption(Base):
+    __tablename__ = "soothe_options"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    emoji: Mapped[str] = mapped_column(String(10))
+    label: Mapped[str] = mapped_column(String(40))
+
+
+class PetSootheActive(Base):
+    __tablename__ = "pet_soothe_active"
+
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
+    option_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class Environment(Base):
+    """全局环境单例行（id 固定为 'default'）。"""
+
+    __tablename__ = "environment"
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True, default="default")
+    temp_c: Mapped[float] = mapped_column(Float, default=27.5)
+    humidity: Mapped[float] = mapped_column(Float, default=55)
+    note: Mapped[str] = mapped_column(String(200), default="")
+    ac_on: Mapped[bool] = mapped_column(Boolean, default=True)

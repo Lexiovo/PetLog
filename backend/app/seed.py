@@ -1,0 +1,166 @@
+"""种子数据：与前端 src/mock/data.ts 对齐，保证 mock 模式/真实后端模式 UI 无感差异。"""
+from datetime import datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from . import models
+
+# 预设模块（顺序即 sort_order）——与前端 data.ts healthByPet.modules 一致
+PRESET_MODULES = [
+    {"id": "weight", "emoji": "⚖️", "title": "体重记录", "detail": "趋势与历史"},
+    {"id": "temp", "emoji": "🌡️", "title": "体温记录", "detail": "点击添加记录"},
+    {"id": "vaccine", "emoji": "💉", "title": "疫苗记录", "detail": "疫苗接种"},
+    {"id": "deworm", "emoji": "🐛", "title": "驱虫记录", "detail": "体内外驱虫"},
+    {"id": "poop", "emoji": "💩", "title": "排便记录", "detail": "1 便秘 … 5 稀便"},
+    {"id": "diet", "emoji": "🥣", "title": "饮食记录", "detail": "猫粮 / 狗粮"},
+    {"id": "exam", "emoji": "🩺", "title": "体检报告", "detail": "体检记录"},
+    {"id": "medical", "emoji": "🏥", "title": "就医记录", "detail": "就医 / 复诊"},
+    {"id": "export", "emoji": "📤", "title": "一键导出", "detail": "就医 / 寄养调取"},
+]
+
+SOOTHE_OPTIONS = [
+    {"id": "music", "emoji": "🎵", "label": "安抚音乐"},
+    {"id": "peer", "emoji": "🐾", "label": "同类叫声"},
+    {"id": "owner", "emoji": "🗣️", "label": "主人语音"},
+]
+
+PETS = [
+    {"id": "cola", "name": "可乐", "species": "cat", "breed": "英国短毛猫", "sex": "male",
+     "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True},
+    {"id": "doudou", "name": "豆豆", "species": "dog", "breed": "柯基", "sex": "female",
+     "age_years": 2, "weight_kg": 11.5, "avatar": "🐶", "neutered": False},
+]
+
+WEIGHTS = {
+    "cola": [
+        ("2024-10-01", 3.6), ("2024-11-01", 3.65), ("2024-12-01", 3.7), ("2025-01-01", 3.7),
+        ("2025-02-01", 3.75), ("2025-03-01", 3.78), ("2025-04-01", 3.8), ("2025-05-01", 3.9),
+        ("2025-06-01", 4.0), ("2025-07-01", 4.05), ("2025-08-01", 4.1), ("2025-09-01", 4.2),
+    ],
+    "doudou": [
+        ("2024-10-01", 10.4), ("2024-11-01", 10.6), ("2024-12-01", 10.7), ("2025-01-01", 10.8),
+        ("2025-02-01", 10.9), ("2025-03-01", 11.0), ("2025-04-01", 11.0), ("2025-05-01", 11.1),
+        ("2025-06-01", 11.2), ("2025-07-01", 11.3), ("2025-08-01", 11.4), ("2025-09-01", 11.5),
+    ],
+}
+
+RECORDS = {
+    "cola": [
+        {"id": "r1", "module_id": "vaccine", "kind": "vaccine", "title": "猫三联加强", "date": "2024-11-20",
+         "note": "下次 2025-11-20", "next_due_date": "2025-11-20"},
+        {"id": "r2", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": "2024-11-20"},
+        {"id": "r3", "module_id": "exam", "kind": "exam", "title": "年度体检 · 血常规正常", "date": "2025-08-10",
+         "note": "肾指标偏高一点点"},
+        {"id": "r4", "module_id": "medical", "kind": "medical", "title": "软便就诊", "date": "2025-06-18",
+         "note": "肠胃炎，已开药"},
+        {"id": "r5", "module_id": "medical", "kind": "medical", "title": "复诊 · 痊愈", "date": "2025-06-25"},
+        {"id": "r6", "module_id": "deworm", "kind": "deworm", "title": "大宠爱 · 体内外驱虫", "date": "2025-06-01",
+         "deworm_scope": "both", "next_due_date": "2025-09-01"},
+        {"id": "t1", "module_id": "temp", "kind": "temp", "title": "晨起体温", "date": "2025-08-20", "temp_c": 38.5},
+        {"id": "t2", "module_id": "temp", "kind": "temp", "title": "午后体温", "date": "2025-08-28", "temp_c": 38.8},
+        {"id": "t3", "module_id": "temp", "kind": "temp", "title": "就诊前体温", "date": "2025-09-05", "temp_c": 39.6,
+         "note": "略偏高"},
+        {"id": "p1", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-01", "stool_score": 3},
+        {"id": "p2", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-03", "stool_score": 3},
+        {"id": "p3", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-06", "stool_score": 4},
+        {"id": "d1", "module_id": "diet", "kind": "diet", "title": "皇家 幼猫粮 K36", "date": "2025-08-01",
+         "note": "40g/餐 · 一天两餐", "food_status": "current"},
+        {"id": "d2", "module_id": "diet", "kind": "diet", "title": "渴望 六种鱼", "date": "2025-08-15",
+         "note": "拌餐 · 5g", "food_status": "current"},
+        {"id": "d3", "module_id": "diet", "kind": "diet", "title": "爱肯拿 农场盛宴", "date": "2025-05-01",
+         "note": "换粮后软便，已停", "food_status": "past"},
+    ],
+    "doudou": [
+        {"id": "r7", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": "2024-10-05",
+         "note": "下次 2025-10-05", "next_due_date": "2025-10-05"},
+        {"id": "r8", "module_id": "exam", "kind": "exam", "title": "年度体检 · 全部正常", "date": "2025-07-28"},
+        {"id": "t4", "module_id": "temp", "kind": "temp", "title": "常规体温", "date": "2025-08-15", "temp_c": 38.2},
+        {"id": "p4", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-02", "stool_score": 3},
+        {"id": "d4", "module_id": "diet", "kind": "diet", "title": "冠能 成犬粮", "date": "2025-07-01",
+         "note": "90g/餐 · 一天两餐", "food_status": "current"},
+        {"id": "d5", "module_id": "diet", "kind": "diet", "title": "皇家 柯基专用", "date": "2025-03-01",
+         "note": "幼犬阶段", "food_status": "past"},
+    ],
+}
+
+INSIGHTS = {
+    "cola": {
+        "summary": "体重较上月 +8%，建议关注饮食结构与运动量。",
+        "score": 7.2,
+        "priority": "P1",
+        "signals": [{"id": "weight-trend", "level": "warn", "text": "体重近3月持续上升，增幅约 +8%"}],
+        "generatedAt": datetime.now().isoformat(),
+        "source": "mock",
+    },
+    "doudou": {
+        "summary": "各项指标平稳，运动量充足，继续保持~",
+        "score": 9.0,
+        "priority": "P1",
+        "signals": [{"id": "overall-ok", "level": "ok", "text": "体重、排便与驱虫节奏均正常"}],
+        "generatedAt": datetime.now().isoformat(),
+        "source": "mock",
+    },
+}
+
+STATUS = {
+    "cola": {"emoji": "😴", "label": "休息中", "behavior": "rest"},
+    "doudou": {"emoji": "🧶", "label": "玩耍中", "behavior": "play"},
+}
+
+ALERTS = {
+    "cola": [
+        {"id": "a1", "level": "danger", "icon": "⚠️", "title": "检测到持续吠叫", "desc": "建议远程安抚，或查看回放片段", "time": "10:23"},
+        {"id": "a2", "level": "warn", "icon": "🍽️", "title": "长时间未进食", "desc": "已 6 小时未检测到进食行为", "time": "08:15"},
+    ],
+    "doudou": [
+        {"id": "a3", "level": "warn", "icon": "💧", "title": "饮水量偏低", "desc": "今日饮水低于日常均值 40%", "time": "11:40"},
+    ],
+}
+
+TIMELINE = {
+    "cola": [
+        {"id": "t1c", "time": "11:05", "type": "play", "icon": "🧶", "act": "玩耍 · 逗猫棒"},
+        {"id": "t2c", "time": "09:30", "type": "rest", "icon": "😴", "act": "窗边晒太阳休息"},
+        {"id": "t3c", "time": "07:50", "type": "eat", "icon": "🍽️", "act": "进食 · 约 40g"},
+    ],
+    "doudou": [
+        {"id": "t4c", "time": "11:00", "type": "active", "icon": "🐾", "act": "客厅来回踱步"},
+        {"id": "t5c", "time": "10:10", "type": "play", "icon": "🎾", "act": "玩耍 · 抛接球"},
+        {"id": "t6c", "time": "08:20", "type": "eat", "icon": "🍽️", "act": "进食 · 约 90g"},
+    ],
+}
+
+
+def seed_if_empty(db: Session) -> None:
+    if db.query(models.Pet).count() > 0:
+        return
+
+    now_iso = datetime.now().isoformat()
+    now_hm = (datetime.now() - timedelta(minutes=1)).strftime("%H:%M")
+
+    for opt in SOOTHE_OPTIONS:
+        db.add(models.SootheOption(**opt))
+
+    db.add(models.Environment(id="default", temp_c=27.5, humidity=55,
+                              note="AI 体感判断联动空调 · Home Assistant", ac_on=True))
+
+    for p in PETS:
+        db.add(models.Pet(**p))
+        db.add(models.HealthProfile(pet_id=p["id"], insight=INSIGHTS[p["id"]]))
+        for i, m in enumerate(PRESET_MODULES):
+            db.add(models.HealthModule(pet_id=p["id"], sort_order=i, **m))
+        for date, kg in WEIGHTS[p["id"]]:
+            db.add(models.WeightEntry(pet_id=p["id"], date=date, kg=kg))
+        for r in RECORDS[p["id"]]:
+            db.add(models.HealthRecord(pet_id=p["id"], **r))
+        st = STATUS[p["id"]]
+        db.add(models.CareStatus(pet_id=p["id"], emoji=st["emoji"], label=st["label"],
+                                 behavior=st["behavior"], source="AI 行为识别", updated_at=now_iso))
+        for a in ALERTS[p["id"]]:
+            db.add(models.Alert(pet_id=p["id"], dismissed=False, **a))
+        for t in TIMELINE[p["id"]]:
+            db.add(models.TimelineEvent(pet_id=p["id"], **t))
+        db.add(models.PetSootheActive(pet_id=p["id"], option_id="music" if p["id"] == "cola" else None))
+
+    db.commit()
+    _ = now_hm  # 时间线种子用固定 HH:mm，与前端 data.ts 一致

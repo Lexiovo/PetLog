@@ -34,6 +34,13 @@ yarn-error.*
 .env
 .env*.local
 
+# backend
+backend/.env
+backend/*.db
+backend/**/__pycache__/
+backend/.pytest_cache/
+*.pyc
+
 # typescript
 *.tsbuildinfo
 

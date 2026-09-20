@@ -1,0 +1,44 @@
+"""pytest 夹具：每个测试独立内存库（SQLite :memory: 不跨连接，用临时文件）。"""
+import os
+import tempfile
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+# 先定 DB 再 import app（config 在 import 时读 env）
+_fd, _db_path = tempfile.mkstemp(suffix=".db")
+os.close(_fd)
+os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
+os.environ["AI_PROVIDER"] = "mock"
+
+from app.db import Base, get_db  # noqa: E402
+from app.main import app  # noqa: E402
+from app.seed import seed_if_empty  # noqa: E402
+
+engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False})
+TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+@pytest.fixture()
+def client():
+    Base.metadata.drop_all(bind=engine)
+    Base.metadata.create_all(bind=engine)
+    db = TestingSession()
+    try:
+        seed_if_empty(db)
+    finally:
+        db.close()
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
