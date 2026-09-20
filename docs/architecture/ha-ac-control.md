@@ -1,75 +1,91 @@
-# 空调控制方案：Home Assistant 公网 / 内网调用架构
+# 空调控制方案：米家云直连（方案 C）+ App 内 AI 联动
 
-> 任务：空调控制方案细化——绘制 HA 公网架构图，明确内网调用逻辑。
-> 状态：初稿，待与硬件同学确认 HA 实例访问方式与 Token 管理约定后定稿。
+> 结论（团队已定）：**不搭 Home Assistant**。后端通过非官方 MIoT 云接口直连米家，
+> 控制真实空调伴侣；米家 App 与我们走同一小米云端设备状态，演示时可现场同步验证。
+> 本方案同时回答：AI 体感联动放在我们 App/后端即可实现，**全链路无 HA**。
 
-## 1. 总体架构图
+## 1. 全链路架构（无 HA）
 
 ```mermaid
 flowchart TB
     subgraph Client["用户侧"]
-        Phone["手机 App<br/>(Expo Go / APK)"]
-        PC["电脑浏览器<br/>(Expo Web)"]
+        App["PetLog App<br/>看护页 · 手动开关 / AI 巡检按钮"]
+        MiHome["米家 App<br/>（验证用：同步显示设备状态）"]
     end
 
-    subgraph Cloud["云端 / 公网"]
-        API["PetLog 后端 API<br/>(FastAPI, 云端同学部署)"]
-        Tunnel["内网穿透入口<br/>(frp / Cloudflare Tunnel / Tailscale)"]
+    subgraph Cloud["PetLog 后端（云端/内网服务器）"]
+        API["FastAPI<br/>POST /environment/ac<br/>POST /environment/climate/auto"]
+        AI["AI 联动判断<br/>rule 阈值 / DeepSeek<br/>(climate_ai.py)"]
+        XC["米家云客户端<br/>(xiaomi_cloud.py, miservice)"]
+        DB[("状态库 SQLite/MySQL<br/>acOn / 温湿度记录")]
+    end
+
+    subgraph Xiaomi["小米云（非官方 MIoT 接口）"]
+        MIOT["MIoT 云端<br/>设备状态（唯一事实源）"]
     end
 
     subgraph Home["家庭内网"]
-        HA["Home Assistant<br/>(REST API :8123)"]
-        Go2rtc["go2rtc<br/>(摄像头流)"]
-        AC["空调伴侣<br/>(miio 协议)"]
-        Cam["摄像头"]
+        AC["空调伴侣 → 空调"]
+        Sensor["温湿度计（可选）"]
     end
 
-    Phone & PC -->|"HTTPS 写库/读库<br/>EXPO_PUBLIC_API_BASE_URL"| API
-    API -->|"① 内网同网时直连<br/>② 公网时经穿透"| HA
-    Tunnel --- HA
-    HA -->|"miio 指令"| AC
-    Go2rtc --> Cam
-    Phone -.->|"视频流（硬件同学负责）"| Go2rtc
+    App -->|"开关 / AI巡检"| API
+    API --> AI
+    API --> XC
+    API --- DB
+    AI -->|"决策 on/off + 目标温度"| API
+    XC -->|"prop/set 开关+温度"| MIOT
+    MIOT -->|"指令下发"| AC
+    Sensor -.->|"读数 prop/get"| XC
+    MiHome <-->|"同一设备状态"| MIOT
 ```
 
-## 2. 两条调用链路
+**为什么米家 App 会同步**：我们的控制指令和米家 App 都落在小米云的同一份设备状态上，
+云端是唯一事实源——PetLog 开空调后，米家 App 刷新即可见「已开启」，这正是演示的验证点。
 
-### 内网链路（家里 / 同一局域网）
+## 2. AI 联动放在我们 App/后端（不需要 HA）
 
-```
-App ──(局域网 IP:8000)──> PetLog 后端 ──(http://HA内网IP:8123)──> Home Assistant ──(miio)──> 空调伴侣
-```
+三个部件全部内置，HA 无存在必要：
 
-- 后端通过环境变量 `HA_BASE_URL=http://192.168.x.x:8123` + `HA_TOKEN` 直接调 HA REST API
-- 公司网络存在客户端隔离时无法直连——需改用公网链路
+| 部件 | 位置 | 实现 |
+|---|---|---|
+| 室温/湿度获取 | 后端 `xiaomi_cloud.read_sensor()` | 配了温湿度计 did → 从米家云读真实值；没配 → App 传入/库存温度（演示可用，展示时说明数据源可替换） |
+| AI 判断 | 后端 `climate_ai.py` | 默认 rule（≥28℃ 开，设定 26℃）；`CLIMATE_AI=deepseek` 时 LLM 判断（考虑宠物舒适区），失败自动回退 rule |
+| 执行控制 | 后端 `xiaomi_cloud.set_ac_power()` | 与手动开关同一条米家云通道，真实生效 |
 
-### 公网链路（户外 / 公司网络）
-
-```
-App ──(HTTPS, 内网部署平台域名)──> PetLog 后端 ──(穿透通道)──> 家里 HA ──> 空调伴侣
-```
-
-- 穿透方案对比：
-
-| 方案 | 原理 | 优点 | 缺点 | 适用 |
-|---|---|---|---|---|
-| frp 自建 | 家里 frpc 连云端 frps，公网端口转发 | 全自控、内网部署平台可承载 frps | 需维护公网入口、注意鉴权 | 公司内网服务器资源充足时（推荐） |
-| Cloudflare Tunnel | 家里 cloudflared 长连接到 CF 边缘 | 无需公网 IP、免费、自带 TLS | 依赖外部服务、公司网络或需代理 | 快速验证 |
-| Tailscale | WireGuard 组网，设备互联 | 配置最简单、点对点加密 | 需装客户端、依赖其控制面 | 个人调试 |
+**触发方式**：
+1. App 看护页「🤖 AI 联动巡检」按钮 → `POST /api/environment/climate/auto`
+2. 后续可加定时巡检（cron/scheduler 调同一接口），App 关着也能自动联动
+3. 手动开关走 `POST /api/environment/ac`，同一控制通道
 
 ## 3. 关键设计点
 
-1. **Token 只在服务端**：`HA_TOKEN` 仅存于后端环境变量，永远不下发客户端。App 只对 PetLog 后端说「开/关空调」，由后端转调 HA。
-2. **DHCP 漂移**：摄像头/HA 的内网 IP 随 DHCP 变化 → 路由器里为 HA、摄像头、空调伴侣做静态 IP 绑定；后端配置用固定 IP 不用 mDNS 名。
-3. **公司网络客户端隔离**：同网设备互访被隔开 → 局域网直连不可用，一律走公网链路（穿透）。
-4. **空调开关接口现状**：`POST /api/environment/ac {on}` 目前后端只落库返回状态（`backend/app/routers/care.py`）。设备联动点预留在此函数内：读 `HA_BASE_URL/HA_TOKEN`，调用 `POST /api/services/climate/turn_on|turn_off`（实体 id 配 `HA_AC_ENTITY_ID`）。空调伴侣硬件测试（硬件同学）通过后接入。
-5. **鉴权与内网调用逻辑**：
-   - 外网 App → PetLog 后端：走内网部署平台的域名/网关（平台侧 TLS 与访问控制）
-   - PetLog 后端 → HA：仅允许从后端所在主机访问 HA（家里路由器防火墙限制 8123 只对穿透通道/固定出口 IP 开放）
+1. **凭证安全**：小米账号只存后端环境变量（`XIAOMI_USER/PASS`），不进前端 bundle；建议**专用演示账号**，勿用主人号（非官方接口有风控风险）
+2. **米家设备定位**：`python -m scripts.xiaomi_probe` 登录后列出全部设备与 did，按 model 关键字标注空调/温湿度计候选
+3. **miot-spec 属性可配**：不同空调伴侣的 siid/piid 不同，用 env `XIAOMI_AC_POWER_SIID/PIID`（默认 2/1）等调整，不用改代码
+4. **降级策略**：未配置米家云 → 开关与巡检回退本地 mock（开发/演示环境无账号也能跑）；配置了但云接口失败 → 返回 502，App 端回滚开关并提示
+5. **诚实展示口径**：控制一定是真实的（米家 App 现场验证）；AI 温度输入若暂用手填值，展示时说明「传感数据源可接入小米温湿度计」——评委验证的是真对接能力
+6. **与摄像头方案的关系**：内网穿透（go2rtc）是摄像头链路的事；空调链路全程走云端，**不依赖家里常开设备与穿透**，两条链路互不阻塞
 
-## 4. 待确认事项
+## 4. 演示脚本（建议）
 
-- [ ] 硬件同学：HA 部署形态（树莓派 / NAS / Docker）、内网 IP、长期在线方案
-- [ ] 硬件同学：空调伴侣型号与 miio/转换器测试结论，HA 里实体 id
-- [ ] 云端同学：云端 API 部署位置的出口能否做 frps；内网部署平台对穿透端口的策略
-- [ ] 团队：选型 frp / Cloudflare Tunnel / Tailscale（倾向 frp 自建，与内网部署平台一致）
+1. 把米家 App 和 PetLog App 都打开，空调伴侣在米家里可见（当前「已关闭」）
+2. PetLog 看护页 → 点手动开关 → 1-2 秒后米家 App 刷新 → **「已开启」**
+3. 点「🤖 AI 联动巡检」→ toast 显示判断依据（如「规则：室温 ≥28℃ 开空调 → 空调开启 · 米家云真实控制」）→ 米家 App 同步
+4. （有 DeepSeek key 时）`CLIMATE_AI=deepseek` 再来一次，展示 LLM 给出的理由文案
+5. 强调：很多项目「对接米家」是 mock；我们走真实 MIoT 云接口，状态与米家 App 同源
+
+## 5. 风险与待办
+
+| 风险 | 应对 |
+|---|---|
+| 非官方接口被小米风控（登录验证码/限频） | 专用演示账号；演示前用探针预热登录；token 落盘复用 |
+| 接口/协议变动 | 封装在 xiaomi_cloud.py 单文件，坏了一处好修 |
+| 空调伴侣 spec 差异导致指令无效 | 探针先验证（--on/--off）；siid/piid 走 env 调整 |
+| 账号安全 | 后端 env 只在服务器；演示后可改密码 |
+
+**待办**：
+- [ ] 过网关同学：申请/准备小米演示账号，跑 `python -m scripts.xiaomi_probe` 拿空调伴侣 did 填入 `.env`
+- [ ] 过网关同学：探针 `--on/--off` 验证真实控制 + 米家 App 同步，确认 siid/piid 默认值是否适用
+- [ ] （可选）购置小米温湿度计接入真实传感数据；（可选）`CLIMATE_AI=deepseek` 联调
+- [ ] 云端同学：内网部署平台发布时把 XIAOMI_* 环境变量配到后端应用（见 docs/deploy.md）

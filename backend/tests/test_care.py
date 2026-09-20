@@ -50,3 +50,20 @@ def test_environment_and_ac_toggle(client):
     res = client.post("/api/environment/ac", json={"on": False})
     assert res.json()["acOn"] is False
     assert client.get("/api/environment").json()["acOn"] is False
+
+
+def test_climate_auto_local_fallback(client):
+    """未配置米家云时：AI 巡检走本地规则（≥28℃ 开），控制回退本地 mock。"""
+    res = client.post("/api/environment/climate/auto", json={"tempC": 30})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["tempC"] == 30
+    assert data["decision"] is True
+    assert data["acOn"] is True
+    assert data["control"] == "local-mock"
+    assert "28" in data["detail"]
+
+    # 低温 → 判断关空调
+    res = client.post("/api/environment/climate/auto", json={"tempC": 24})
+    data = res.json()
+    assert data["decision"] is False and data["acOn"] is False

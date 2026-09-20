@@ -9,14 +9,22 @@ services:
     environment:
       # SQLite 落在 volume（容器重建不丢）；上 MySQL 时改 DATABASE_URL
       - DATABASE_URL=sqlite:////app/data/petlog.db
+      # AI 分析（健康档案 insight）
       - AI_PROVIDER=${AI_PROVIDER:-mock}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL:-deepseek-chat}
-      # 空调联动（设备就绪后配置，见 docs/architecture/ha-ac-control.md）
-      - HA_BASE_URL=${HA_BASE_URL:-}
-      - HA_TOKEN=${HA_TOKEN:-}
-      - HA_AC_ENTITY_ID=${HA_AC_ENTITY_ID:-}
+      # 米家云（方案 C：真实控制空调，token 存 volume 避免容器重建重复登录）
+      - XIAOMI_USER=${XIAOMI_USER:-}
+      - XIAOMI_PASS=${XIAOMI_PASS:-}
+      - XIAOMI_SERVER=${XIAOMI_SERVER:-cn}
+      - XIAOMI_AC_DID=${XIAOMI_AC_DID:-}
+      - XIAOMI_SENSOR_DID=${XIAOMI_SENSOR_DID:-}
+      - XIAOMI_TOKEN_STORE=/app/data/.mi.token
+      # AI 联动空调
+      - CLIMATE_AI=${CLIMATE_AI:-rule}
+      - CLIMATE_ON_THRESHOLD=${CLIMATE_ON_THRESHOLD:-28}
+      - CLIMATE_TARGET_TEMP=${CLIMATE_TARGET_TEMP:-26}
     volumes:
       - api-data:/app/data
 

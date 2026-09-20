@@ -1,11 +1,14 @@
-"""看护模块接口：状态 / 告警 / 时间线 / 安抚 / 环境 / 空调开关。
+"""看护模块接口：状态 / 告警 / 时间线 / 安抚 / 环境 / 空调开关 / AI 联动。
 摄像头流不在本模块（归 go2rtc 链路）；行为状态数据源后续接识别模型，先落库读库。
+空调控制：配置米家云凭证后走真实 MIoT 云接口（米家 App 可同步看到状态变化）；
+未配置时回退本地状态存储（mock 演示）。
 """
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from ..config import settings
 from ..db import get_db
 from ..models import (
     Alert,
@@ -20,6 +23,8 @@ from ..schemas import (
     AcToggleIn,
     AcToggleOut,
     AlertOut,
+    ClimateAutoIn,
+    ClimateAutoOut,
     EnvironmentOut,
     PetStatusOut,
     SootheIn,
@@ -28,6 +33,8 @@ from ..schemas import (
     TimelineEventIn,
     TimelineEventOut,
 )
+from ..services import xiaomi_cloud
+from ..services.climate_ai import should_ac_be_on
 
 router = APIRouter()
 
@@ -141,9 +148,73 @@ def get_environment(db: Session = Depends(get_db)):
 
 
 @router.post("/environment/ac", response_model=AcToggleOut)
-def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db)):
-    """空调联动开关。真实设备控制后续对接 Home Assistant（见 docs/architecture/ha-ac-control.md）。"""
+async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db)):
+    """空调开关。配置米家云后控制真实设备（米家 App 同步可见）；否则本地 mock。"""
     env = _env(db)
+    if xiaomi_cloud.is_configured():
+        try:
+            await xiaomi_cloud.set_ac_power(
+                body.on, settings.CLIMATE_TARGET_TEMP if body.on else None
+            )
+        except Exception as e:
+            raise HTTPException(502, f"米家云控制失败: {e}")
     env.ac_on = body.on
     db.commit()
     return AcToggleOut(acOn=env.ac_on)
+
+
+@router.post("/environment/climate/auto", response_model=ClimateAutoOut)
+async def climate_auto(body: ClimateAutoIn | None = None, db: Session = Depends(get_db)):
+    """
+    AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入/库存温度）
+    → AI/规则判断 → 需要时通过米家云真实开关空调。
+    前端可在打开看护页时调用；也可由定时任务触发（后续接 scheduler）。
+    """
+    env = _env(db)
+    temp = env.temp_c
+    humidity = env.humidity
+
+    # 1. 温湿度来源：真传感器优先，其次请求体（App 内手填/外接传感），最后库存
+    if xiaomi_cloud.is_configured() and settings.XIAOMI_SENSOR_DID:
+        try:
+            sensor = await xiaomi_cloud.read_sensor()
+            if sensor and sensor[0] is not None:
+                temp, humidity = sensor[0], sensor[1]
+        except Exception:
+            pass  # 传感器读取失败不阻断，回退下一级数据源
+    if body and body.temp_c is not None:
+        temp = body.temp_c
+        if body.humidity is not None:
+            humidity = body.humidity
+
+    # 2. AI / 规则判断（默认规则；CLIMATE_AI=deepseek 时走 LLM，失败自动回退规则）
+    pet_name = "宠物"
+    pet = db.query(Pet).order_by(Pet.id).first()
+    if pet:
+        pet_name = pet.name
+    decision, target_temp, detail = await should_ac_be_on(temp, humidity, pet_name)
+
+    # 3. 执行：与手动开关同一条通道——米家云（或本地 mock）
+    control = "local-mock"
+    if decision != env.ac_on:
+        if xiaomi_cloud.is_configured():
+            try:
+                await xiaomi_cloud.set_ac_power(decision, target_temp if decision else None)
+                control = "xiaomi-cloud"
+            except Exception as e:
+                raise HTTPException(502, f"米家云控制失败: {e}")
+        env.ac_on = decision
+    elif xiaomi_cloud.is_configured():
+        control = "xiaomi-cloud"  # 状态已符合判断，虽未下发指令但链路是真实的
+    env.temp_c = temp
+    env.humidity = humidity if humidity is not None else env.humidity
+    db.commit()
+
+    return ClimateAutoOut(
+        tempC=temp,
+        humidity=humidity,
+        decision=decision,
+        acOn=env.ac_on,
+        control=control,
+        detail=detail,
+    )

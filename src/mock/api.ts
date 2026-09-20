@@ -314,6 +314,35 @@ export const api = {
     store.setSoothe(petId, optionId);
     return { ok: true, optionId };
   },
+  /**
+   * AI 体感巡检：读室温 → AI/规则判断 → 开关空调。
+   * remote 模式下后端走米家云真实控制；mock 模式本地规则模拟。
+   */
+  async climateAuto(inputTempC?: number): Promise<{
+    tempC: number;
+    humidity: number | null;
+    decision: boolean;
+    acOn: boolean;
+    control: string;
+    detail: string;
+  }> {
+    if (isRemote()) {
+      return httpJson('/api/environment/climate/auto', 'POST', inputTempC != null ? { tempC: inputTempC } : {});
+    }
+    await store.ready;
+    const envData = { ...db.environment, acOn: store.state.acOn };
+    const tempC = inputTempC ?? envData.tempC;
+    const decision = tempC >= 28; // 与后端 rule 同款阈值
+    if (decision !== store.state.acOn) store.setAcState(decision);
+    return {
+      tempC,
+      humidity: envData.humidity,
+      decision,
+      acOn: decision,
+      control: 'local-mock',
+      detail: `规则：室温 ≥ 28℃ 开空调（本地 mock，未配置米家云）`,
+    };
+  },
   async addTimelineEvent(
     petId: string,
     input: Omit<TimelineEvent, 'id'>,

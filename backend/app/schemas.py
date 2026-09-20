@@ -173,3 +173,19 @@ class AcToggleIn(CamelModel):
 
 class AcToggleOut(CamelModel):
     ac_on: bool = Field(alias="acOn")
+
+
+class ClimateAutoIn(CamelModel):
+    """可选：前端手动喂给 AI 的当前室温（有真传感器时忽略）。"""
+
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
+    humidity: Optional[float] = None
+
+
+class ClimateAutoOut(CamelModel):
+    temp_c: float = Field(alias="tempC")
+    humidity: Optional[float] = None
+    decision: bool  # AI/规则判断：是否应开空调
+    ac_on: bool = Field(alias="acOn")  # 执行后的空调状态
+    control: str  # xiaomi-cloud | local-mock
+    detail: str  # 判断依据（规则文案 / DeepSeek 理由）

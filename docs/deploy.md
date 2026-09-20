@@ -36,7 +36,13 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `DEEPSEEK_API_KEY` | 空 | 仅后端持有，不进前端 bundle |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
-| `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | 空调联动（设备就绪后配置，见 docs/architecture/ha-ac-control.md） |
+| `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | ~~Home Assistant~~（方案 C 已弃用，保留不影响运行） |
+| `XIAOMI_USER` / `XIAOMI_PASS` | 空 | 米家云演示账号（方案 C，真实控制米家设备） |
+| `XIAOMI_SERVER` | `cn` | 小米云区域 |
+| `XIAOMI_AC_DID` | 空 | 空调伴侣 did（`python -m scripts.xiaomi_probe` 查询） |
+| `XIAOMI_SENSOR_DID` | 空 | 温湿度计 did（可选，AI 巡检真实读数） |
+| `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
+| `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
 
 前端（构建时注入）：
 
