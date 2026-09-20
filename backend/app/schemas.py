@@ -1,0 +1,175 @@
+"""
+Pydantic schemas：JSON 字段与前端 src/mock/types.ts 严格同构（camelCase）。
+DB 层 snake_case → API 层 camelCase 统一在本文件映射。
+"""
+from typing import Literal, Optional
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+def to_camel(s: str) -> str:
+    parts = s.split("_")
+    return parts[0] + "".join(p.title() for p in parts[1:])
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+
+# ---------------------------------------------------------------- Pet
+class PetIn(CamelModel):
+    name: str
+    species: Literal["cat", "dog"]
+    breed: str
+    sex: Literal["male", "female"]
+    age_years: float = Field(alias="ageYears")
+    weight_kg: float = Field(alias="weightKg")
+    avatar: str = "🐾"
+    neutered: Optional[bool] = None
+
+
+class PetOut(PetIn):
+    id: str
+
+
+# ---------------------------------------------------------------- Health
+class WeightEntryOut(CamelModel):
+    date: str
+    kg: float
+
+
+class WeightEntryIn(CamelModel):
+    date: str
+    kg: float
+
+
+class HealthRecordIn(CamelModel):
+    module_id: Optional[str] = Field(default=None, alias="moduleId")
+    kind: Literal["vaccine", "deworm", "diet", "exam", "medical", "temp", "poop", "note"] = "note"
+    title: str
+    date: str
+    note: Optional[str] = None
+    food_status: Optional[Literal["current", "past"]] = Field(default=None, alias="foodStatus")
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
+    stool_score: Optional[int] = Field(default=None, alias="stoolScore", ge=1, le=5)
+    deworm_scope: Optional[Literal["internal", "external", "both"]] = Field(
+        default=None, alias="dewormScope"
+    )
+    next_due_date: Optional[str] = Field(default=None, alias="nextDueDate")
+
+
+class HealthRecordPatch(CamelModel):
+    """PATCH：除 moduleId/kind 外均可改（与前端 store 行为一致）。"""
+
+    title: Optional[str] = None
+    date: Optional[str] = None
+    note: Optional[str] = None
+    food_status: Optional[Literal["current", "past"]] = Field(default=None, alias="foodStatus")
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
+    stool_score: Optional[int] = Field(default=None, alias="stoolScore", ge=1, le=5)
+    deworm_scope: Optional[Literal["internal", "external", "both"]] = Field(
+        default=None, alias="dewormScope"
+    )
+    next_due_date: Optional[str] = Field(default=None, alias="nextDueDate")
+
+
+class HealthRecordOut(HealthRecordIn):
+    id: str
+    module_id: str = Field(alias="moduleId")
+    kind: str
+
+
+class HealthModuleIn(CamelModel):
+    emoji: str
+    title: str
+
+
+class HealthModuleOut(CamelModel):
+    id: str
+    emoji: str
+    title: str
+    detail: str
+    custom: Optional[bool] = None
+
+
+class HealthSignalOut(CamelModel):
+    id: str
+    level: Literal["ok", "warn", "danger"]
+    text: str
+
+
+class HealthInsightOut(CamelModel):
+    summary: str
+    score: float
+    priority: Literal["P0", "P1"]
+    signals: list[HealthSignalOut]
+    generated_at: str = Field(alias="generatedAt")
+    source: str
+
+
+class HealthProfileOut(CamelModel):
+    pet_id: str = Field(alias="petId")
+    insight: Optional[HealthInsightOut] = None
+    weight_log: list[WeightEntryOut] = Field(alias="weightLog")
+    modules: list[HealthModuleOut]
+    records: list[HealthRecordOut]
+
+
+# ---------------------------------------------------------------- Care
+class PetStatusOut(CamelModel):
+    emoji: str
+    label: str
+    behavior: str
+    source: str
+    updated_at: str = Field(alias="updatedAt")
+
+
+class AlertOut(CamelModel):
+    id: str
+    level: str
+    icon: str
+    title: str
+    desc: str
+    time: str
+
+
+class TimelineEventIn(CamelModel):
+    time: str
+    type: Literal["rest", "play", "eat", "drink", "toilet", "active"]
+    icon: str
+    act: str
+
+
+class TimelineEventOut(TimelineEventIn):
+    id: str
+
+
+class SootheOptionOut(CamelModel):
+    id: str
+    emoji: str
+    label: str
+    active: bool
+
+
+class SootheIn(CamelModel):
+    option_id: str = Field(alias="optionId")
+
+
+class SootheResultOut(CamelModel):
+    ok: bool = True
+    option_id: str = Field(alias="optionId")
+
+
+class EnvironmentOut(CamelModel):
+    temp_c: float = Field(alias="tempC")
+    humidity: float
+    note: str
+    ac_on: bool = Field(alias="acOn")
+
+
+class AcToggleIn(CamelModel):
+    on: bool
+
+
+class AcToggleOut(CamelModel):
+    ac_on: bool = Field(alias="acOn")
