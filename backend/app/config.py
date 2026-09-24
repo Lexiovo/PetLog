@@ -43,6 +43,15 @@ class Settings:
     # CORS：逗号分隔白名单；默认 * 仅限开发。生产配 web 实际域名，如 https://petlog.example.cn
     CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "*")
 
+    # ---------------------------------------------------------------- SMTP（QQ/163 邮箱验证码、找回密码）
+    # 授权码不是邮箱密码；只放 .env / 部署平台环境变量，勿提交
+    SMTP_HOST: str = os.getenv("SMTP_HOST", "smtp.qq.com")
+    SMTP_PORT: int = int(os.getenv("SMTP_PORT", "465"))
+    SMTP_FROM: str = os.getenv("SMTP_FROM", "")
+    SMTP_USER: str = os.getenv("SMTP_USER", "")
+    SMTP_AUTH_CODE: str = os.getenv("SMTP_AUTH_CODE", "")
+    CODE_TTL_SECONDS: int = int(os.getenv("CODE_TTL_SECONDS", "600"))
+
     # ---------------------------------------------------------------- AI 联动空调
     CLIMATE_ON_THRESHOLD: float = float(os.getenv("CLIMATE_ON_THRESHOLD", "28"))  # ≥28℃ 建议开
     CLIMATE_TARGET_TEMP: int = int(os.getenv("CLIMATE_TARGET_TEMP", "26"))  # 开空调时设定温度

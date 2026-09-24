@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../mock/api';
-import { LoginInput, RegisterInput, UserProfile } from '../mock/types';
+import { LoginInput, RegisterInput, ResetPasswordInput, SendCodeInput, UserProfile } from '../mock/types';
 
 interface AuthContextValue {
   /** null = 未登录。 */
@@ -10,6 +10,10 @@ interface AuthContextValue {
   /** 失败时 throw Error（message 已是可直接展示的中文文案）。 */
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
+  /** 发送邮箱验证码（注册/找回密码）。 */
+  sendEmailCode: (input: SendCodeInput) => Promise<{ ok: true; ttlSeconds: number }>;
+  /** 邮箱验证码重置密码，成功后直接登录。 */
+  resetPassword: (input: ResetPasswordInput) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -46,14 +50,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(s.user);
   }, []);
 
+  const sendEmailCode = useCallback((input: SendCodeInput) => api.sendEmailCode(input), []);
+
+  const resetPassword = useCallback(async (input: ResetPasswordInput) => {
+    const s = await api.resetPassword(input);
+    setUser(s.user);
+  }, []);
+
   const logout = useCallback(async () => {
     await api.logout();
     setUser(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, ready, login, register, logout }),
-    [user, ready, login, register, logout],
+    () => ({ user, ready, login, register, sendEmailCode, resetPassword, logout }),
+    [user, ready, login, register, sendEmailCode, resetPassword, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

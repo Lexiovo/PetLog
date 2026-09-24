@@ -25,16 +25,22 @@ TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=Fal
 
 @pytest.fixture(autouse=True)
 def _reset_ratelimit_state():
-    """限流计数是模块级内存态，测试间必须隔离。"""
-    from app.services import ratelimit
+    """限流/验证码是模块级内存态，测试间必须隔离。"""
+    from app.services import mailer, ratelimit
 
     ratelimit._email_fails.clear()
     ratelimit._ip_fails.clear()
     ratelimit._ip_registers.clear()
+    ratelimit._email_codes.clear()
+    mailer._codes.clear()
+    mailer._attempts.clear()
     yield
     ratelimit._email_fails.clear()
     ratelimit._ip_fails.clear()
     ratelimit._ip_registers.clear()
+    ratelimit._email_codes.clear()
+    mailer._codes.clear()
+    mailer._attempts.clear()
 
 
 @pytest.fixture()

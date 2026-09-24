@@ -20,6 +20,26 @@ REGISTER_MAX_PER_IP = 10  # 同一 IP 1 小时最多注册 10 个
 _email_fails: dict[str, Deque[float]] = defaultdict(deque)
 _ip_fails: dict[str, Deque[float]] = defaultdict(deque)
 _ip_registers: dict[str, Deque[float]] = defaultdict(deque)
+_email_codes: dict[str, Deque[float]] = defaultdict(deque)
+
+CODE_SEND_WINDOW_S = 24 * 60 * 60
+CODE_SEND_COOLDOWN_S = 60  # 同一邮箱 60 秒内只能发一封
+CODE_SEND_MAX_PER_DAY = 10  # 同一邮箱一天最多收 10 封
+
+
+def check_code_send(email: str) -> None:
+    """验证码发信限频：60s 冷却 + 每日上限。"""
+    bucket = _email_codes[email]
+    _prune(bucket, CODE_SEND_WINDOW_S)
+    now = time.monotonic()
+    if bucket and now - bucket[-1] < CODE_SEND_COOLDOWN_S:
+        raise HTTPException(429, "发送过于频繁，请 60 秒后再试")
+    if len(bucket) >= CODE_SEND_MAX_PER_DAY:
+        raise HTTPException(429, "今日该邮箱验证码次数已用完，明天再来~")
+
+
+def record_code_send(email: str) -> None:
+    _email_codes[email].append(time.monotonic())
 
 
 def _prune(bucket: Deque[float], window: float) -> None:

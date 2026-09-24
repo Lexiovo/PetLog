@@ -167,11 +167,25 @@ export interface LoginInput {
   password: string;
 }
 
-/** 注册入参。name 选填，默认取邮箱 @ 前缀。 */
+/** 注册入参。name 选填，默认取邮箱 @ 前缀；code 为邮箱验证码（服务端开 SMTP 后必填）。 */
 export interface RegisterInput {
   email: string;
   password: string;
   name?: string;
+  code?: string;
+}
+
+/** 找回密码入参（邮箱验证码重置，成功返回新会话）。 */
+export interface ResetPasswordInput {
+  email: string;
+  code: string;
+  newPassword: string;
+}
+
+/** 发送验证码入参。scene: register 注册 / reset 找回密码。 */
+export interface SendCodeInput {
+  email: string;
+  scene: 'register' | 'reset';
 }
 
 /** 登录/注册成功返回的会话：token 存本地，之后请求自动带 Authorization。 */

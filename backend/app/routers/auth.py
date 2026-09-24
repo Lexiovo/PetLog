@@ -5,9 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from .. import auth, models
+from ..config import settings
 from ..db import get_db
-from ..schemas import AuthSessionOut, LoginIn, RegisterIn, UserOut
-from ..services import ratelimit
+from ..schemas import AuthSessionOut, LoginIn, RegisterIn, ResetPasswordIn, SendCodeIn, SendCodeOut, UserOut
+from ..services import mailer, ratelimit
 
 router = APIRouter()
 
@@ -35,6 +36,24 @@ def normalize_email(raw: str) -> str:
     return email
 
 
+@router.post("/auth/send-code", response_model=SendCodeOut)
+def send_code(body: SendCodeIn, db: Session = Depends(get_db)):
+    """发送邮箱验证码（注册 / 找回密码）。SMTP 未配置 → 503 提示；发信失败 → 502。"""
+    if not mailer.smtp_enabled():
+        raise HTTPException(503, "邮箱验证未开启（服务端未配置 SMTP）")
+    email = normalize_email(body.email)
+    if body.scene == "register" and db.query(models.User).filter(models.User.email == email).first():
+        # 与注册同口径：不暴露太多，但阻止给已注册邮箱狂发
+        raise HTTPException(409, "该邮箱已注册")
+    ratelimit.check_code_send(email)
+    try:
+        mailer.send_verification_code(email, body.scene)
+    except Exception as e:
+        raise HTTPException(502, f"邮件发送失败，请稍后重试（{type(e).__name__}）")
+    ratelimit.record_code_send(email)
+    return SendCodeOut(ok=True, ttlSeconds=settings.CODE_TTL_SECONDS)
+
+
 @router.post("/auth/register", response_model=AuthSessionOut)
 def register(body: RegisterIn, req: Request, db: Session = Depends(get_db)):
     ip = _client_ip(req)
@@ -42,6 +61,9 @@ def register(body: RegisterIn, req: Request, db: Session = Depends(get_db)):
     email = normalize_email(body.email)
     if db.query(models.User).filter(models.User.email == email).first():
         raise HTTPException(409, "该邮箱已注册")
+    # SMTP 开启时强制邮箱验证码；未开启（本地/CI）跳过
+    if mailer.smtp_enabled() and not mailer.verify_code(email, body.code or "", "register"):
+        raise HTTPException(400, "验证码错误或已过期")
     name = (body.name or "").strip() or email.split("@")[0]
     u = models.User(
         email=email,
@@ -52,6 +74,23 @@ def register(body: RegisterIn, req: Request, db: Session = Depends(get_db)):
     )
     ratelimit.record_register(ip)
     db.add(u)
+    db.commit()
+    return AuthSessionOut(token=auth.create_token(u.id), user=user_out(u))
+
+
+@router.post("/auth/reset-password", response_model=AuthSessionOut)
+def reset_password(body: ResetPasswordIn, req: Request, db: Session = Depends(get_db)):
+    """邮箱验证码重置密码，成功后直接返回新会话（免重新登录）。"""
+    if not mailer.smtp_enabled():
+        raise HTTPException(503, "邮箱验证未开启（服务端未配置 SMTP）")
+    ip = _client_ip(req)
+    ratelimit.check_login_attempt(body.email.strip().lower(), ip)  # 防对验证码爆破
+    email = normalize_email(body.email)
+    u = db.query(models.User).filter(models.User.email == email).first()
+    if u is None or not mailer.verify_code(email, body.code, "reset"):
+        ratelimit.record_login_failure(email, ip)
+        raise HTTPException(400, "验证码错误或已过期")
+    u.password_hash = auth.hash_password(body.new_password)
     db.commit()
     return AuthSessionOut(token=auth.create_token(u.id), user=user_out(u))
 

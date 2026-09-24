@@ -196,11 +196,28 @@ class RegisterIn(CamelModel):
     email: str
     password: str = Field(min_length=6)  # 更短 → 422
     name: Optional[str] = None
+    code: Optional[str] = None  # 邮箱验证码（SMTP 开启时必填）
 
 
 class LoginIn(CamelModel):
     email: str
     password: str
+
+
+class SendCodeIn(CamelModel):
+    email: str
+    scene: Literal["register", "reset"] = "register"
+
+
+class SendCodeOut(CamelModel):
+    ok: bool = True
+    ttl_seconds: int = Field(default=600, alias="ttlSeconds")
+
+
+class ResetPasswordIn(CamelModel):
+    email: str
+    code: str
+    new_password: str = Field(min_length=6, alias="newPassword")
 
 
 class UserOut(CamelModel):
