@@ -23,6 +23,20 @@ engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thr
 TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
 
 
+@pytest.fixture(autouse=True)
+def _reset_ratelimit_state():
+    """限流计数是模块级内存态，测试间必须隔离。"""
+    from app.services import ratelimit
+
+    ratelimit._email_fails.clear()
+    ratelimit._ip_fails.clear()
+    ratelimit._ip_registers.clear()
+    yield
+    ratelimit._email_fails.clear()
+    ratelimit._ip_fails.clear()
+    ratelimit._ip_registers.clear()
+
+
 @pytest.fixture()
 def client():
     Base.metadata.drop_all(bind=engine)

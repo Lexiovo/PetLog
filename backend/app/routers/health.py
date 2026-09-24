@@ -240,10 +240,9 @@ def refresh_insight(
     if profile is None:
         raise HTTPException(404, "health profile not found")
 
-    # 配额：登录按人计，未登录走匿名桶；超限 429
+    # 配额：登录按人计，未登录走匿名桶；超限 429。先查后记，生成失败不扣次
     user_key, is_test = quota.quota_of(user)
-    quota.consume(db, user_key, "insight", is_test)
-    db.commit()
+    quota.ensure_available(db, user_key, "insight", is_test)
 
     weights = db.query(WeightEntry).filter_by(pet_id=pet_id).order_by(WeightEntry.date).all()
     records = db.query(HealthRecord).filter_by(pet_id=pet_id).all()
@@ -255,5 +254,6 @@ def refresh_insight(
     )
     insight = generate_insight(inp)
     profile.insight = insight
+    quota.record_usage(db, user_key, "insight")
     db.commit()
     return _insight_out(profile)

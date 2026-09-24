@@ -176,10 +176,9 @@ async def climate_auto(
     → AI/规则判断 → 需要时通过米家云真实开关空调。
     受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
-    # 配额：登录按人计，未登录走匿名桶；超限 429
+    # 配额：登录按人计，未登录走匿名桶；超限 429。先查后记，执行失败不扣次
     user_key, is_test = quota.quota_of(user)
-    quota.consume(db, user_key, "climate", is_test)
-    db.commit()
+    quota.ensure_available(db, user_key, "climate", is_test)
 
     env = _env(db)
     temp = env.temp_c
@@ -219,6 +218,7 @@ async def climate_auto(
         control = "xiaomi-cloud"  # 状态已符合判断，虽未下发指令但链路是真实的
     env.temp_c = temp
     env.humidity = humidity if humidity is not None else env.humidity
+    quota.record_usage(db, user_key, "climate")
     db.commit()
 
     return ClimateAutoOut(

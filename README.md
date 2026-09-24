@@ -13,7 +13,7 @@ npx expo start
 
 | 预览方式 | 操作 |
 | --- | --- |
-| **浏览器**（边写边看） | 终端里按 `w`，或打开 http://localhost:8081 |
+| **浏览器**（边写边看） | 终端里按 `w`，或打开 http://************** ***************@petlog.app` 或 `test1~5@petlog.com`，密码统一 `petlog123`。
 | **真机**（最接近成品） | 手机装 **Expo Go**（应用商店搜），用它扫终端里的二维码 |
 | **安卓模拟器** | 装好 Android Studio 开模拟器后按 `a` |
 
@@ -24,15 +24,20 @@ npx expo start
 ```
 petlog/
 ├─ App.tsx                    # 入口：底部 4 Tab 导航 + 自定义 TabBar
+├─ backend/                   # ★ FastAPI 后端（健康档案/看护/AI 分析/登录/米家云）
+│  ├─ app/                    #   main / config / models / schemas / seed
+│  │  ├─ routers/             #   auth / pets / health / care 接口
+│  │  └─ services/            #   insight(AI 分析) / xiaomi_cloud(米家云) / quota(配额) / ratelimit
+│  ├─ tests/                  #   pytest 38 例
+│  └─ scripts/xiaomi_probe.py #   米家设备探针（查 did / 验证真实控制）
+├─ docs/                      # deploy.md 部署手册 · architecture/ha-ac-control.md 空调方案
 ├─ src/
-│  ├─ theme.ts                # 设计变量（颜色/圆角/阴影，来自原型 CSS :root）
-│  ├─ mock/                   # ★ Mock 数据层，后端就绪后只换这里
-│  │  ├─ types.ts             #   数据模型（真接口需返回同结构）
-│  │  ├─ data.ts              #   假数据
-│  │  └─ api.ts               #   API（模拟网络延迟，async/await）
-│  ├─ context/PetContext.tsx  # 全局当前宠物态（顶部切换宠物）
+│  ├─ api/                    # client.ts（后端地址+Bearer）· authToken.ts 登录态
+│  ├─ theme.ts                # 设计变量（颜色/圆角/阴影）
+│  ├─ mock/                   # 数据层契约（api.ts 双模式：配 API_BASE_URL 走后端，否则本地 mock）
+│  ├─ context/                # PetContext 当前宠物 · AuthContext 登录态
 │  ├─ hooks/useAsync.ts       # 通用异步加载 hook（含 loading 骨架）
-│  ├─ components/             # 通用元件：Card / SectionTitle / 优先级标签 / 头部 …
+│  ├─ components/             # Card / Sheet / RecordForm / AiInsightCard / HealthTrendCard …
 │  └─ screens/                # 4 个页面
 │     ├─ CareScreen.tsx       #   看护 P0：直播/状态/告警/远程安抚/环境联动/行为时间线
 │     ├─ VlogScreen.tsx       #   Vlog  P0：今日精选 + 往期日记
