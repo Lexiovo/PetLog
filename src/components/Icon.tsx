@@ -30,6 +30,8 @@ const GLYPHS = {
   settings: '⚙️',
   upload: '⬆️',
   'chevron-right': '›',
+  mail: '✉️',
+  lock: '🔒',
 } as const;
 
 export type IconName = keyof typeof GLYPHS;

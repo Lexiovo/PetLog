@@ -28,10 +28,10 @@ const TONE_BG: Record<NotificationItem['tone'], string> = {
 };
 
 export function PetSwitchHeader() {
-  const { pets, currentPet, setCurrentPetId, refresh } = usePet();
+  const { pets, currentPet, setCurrentPetId, refresh, dataVersion } = usePet();
   const insets = useSafeAreaInsets();
   const toast = useToast();
-  const notifs = useAsync(() => api.getNotifications(), []);
+  const notifs = useAsync(() => api.getNotifications(), [dataVersion]);
   const [open, setOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);

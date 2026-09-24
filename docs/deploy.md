@@ -43,6 +43,9 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `XIAOMI_SENSOR_DID` | 空 | 温湿度计 did（可选，AI 巡检真实读数） |
 | `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
 | `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
+| `JWT_SECRET` | `dev-secret-REDACTED` | **邮箱登录 JWT 签名密钥，生产必须覆盖**（泄漏 = 可伪造登录态） |
+| `JWT_TTL_SECONDS` | `604800` | 登录有效期（秒），默认 7 天 |
+| `PBKDF2_ITERATIONS` | `260000` | 密码哈希轮数（PBKDF2-HMAC-SHA256），一般不用改 |
 
 前端（构建时注入）：
 

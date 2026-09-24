@@ -8,10 +8,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
-import { migrateV2ToV3 } from './migrate';
+import { migrateV2ToV3, migrateV3ToV4 } from './migrate';
 
 const KEY = 'petlog:store';
-export const SCHEMA_VERSION = 3; // v3: 结构化记录字段 / 体重·体温·排便模块 / AI insight
+export const SCHEMA_VERSION = 4; // v4: 去掉创作模块 / 通知中心改为可写收件箱
 
 interface Envelope<T> {
   v: number;
@@ -27,7 +27,11 @@ export async function load<T>(): Promise<{ data: T; migrated: boolean } | null> 
     const env = JSON.parse(raw) as Envelope<Record<string, unknown>>;
     if (!env) return null;
     if (env.v === SCHEMA_VERSION) return { data: env.data as T, migrated: false };
-    if (env.v === 2) return { data: migrateV2ToV3(env.data) as T, migrated: true };
+    // 迁移链：v2 → v3 → v4 逐级升级
+    if (env.v === 2) {
+      return { data: migrateV3ToV4(migrateV2ToV3(env.data)) as T, migrated: true };
+    }
+    if (env.v === 3) return { data: migrateV3ToV4(env.data) as T, migrated: true };
     return null;
   } catch {
     return null;

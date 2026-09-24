@@ -7,19 +7,18 @@ import * as seed from './data';
 import { installFlushOnBackground, load, save } from './persist';
 import {
   Alert,
-  Artwork,
   HealthInsight,
   HealthModule,
   HealthProfile,
   HealthRecord,
-  Material,
+  NotificationItem,
   Pet,
   TimelineEvent,
   Vlog,
   WeightEntry,
 } from './types';
 
-/** 仅持有会被编辑的领域；纯静态数据(camera / statusByPet / artStyles 等)仍直接从 data.ts 读。 */
+/** 仅持有会被编辑的领域；纯静态数据(camera / statusByPet 等)仍直接从 data.ts 读。 */
 export interface StoreState {
   pets: Pet[];
   alertsByPet: Record<string, Alert[]>;
@@ -28,8 +27,7 @@ export interface StoreState {
   acOn: boolean;
   featuredVlog: Vlog | null;
   vlogHistory: Vlog[];
-  artworks: Artwork[];
-  materials: Material[];
+  notifications: NotificationItem[];
   healthByPet: Record<string, HealthProfile>;
 }
 
@@ -61,8 +59,7 @@ function seedState(): StoreState {
     acOn: seed.environment.acOn,
     featuredVlog: clone(seed.featuredVlog),
     vlogHistory: clone(seed.vlogHistory),
-    artworks: clone(seed.artworks),
-    materials: clone(seed.materials),
+    notifications: clone(seed.notifications),
     healthByPet: clone(seed.healthByPet),
   };
 }
@@ -154,29 +151,18 @@ export function deleteVlog(id: string): void {
   persist();
 }
 
-// ---------------------------------------------------------------- Artwork
-export function addArtwork(input: Omit<Artwork, 'id' | 'createdAt'>): Artwork {
-  const art: Artwork = { id: uid('art'), createdAt: new Date().toISOString(), ...input };
-  state.artworks.unshift(art);
+// ---------------------------------------------------------------- 通知中心（App 消息推送）
+/** 写入一条 App 消息（新消息在前）。 */
+export function pushNotification(input: Omit<NotificationItem, 'id'>): NotificationItem {
+  const item: NotificationItem = { id: uid('ntf'), ...input };
+  state.notifications.unshift(item);
   persist();
-  return clone(art);
+  return clone(item);
 }
 
-export function deleteArtwork(id: string): void {
-  state.artworks = state.artworks.filter((a) => a.id !== id);
-  persist();
-}
-
-// ---------------------------------------------------------------- Material
-export function addMaterial(input: Omit<Material, 'id' | 'createdAt'>): Material {
-  const mat: Material = { id: uid('mat'), createdAt: new Date().toISOString(), ...input };
-  state.materials.unshift(mat);
-  persist();
-  return clone(mat);
-}
-
-export function deleteMaterial(id: string): void {
-  state.materials = state.materials.filter((m) => m.id !== id);
+/** 按标题回收一条 App 消息（用于「取消推送」）。 */
+export function removeNotificationByTitle(title: string): void {
+  state.notifications = state.notifications.filter((n) => n.title !== title);
   persist();
 }
 

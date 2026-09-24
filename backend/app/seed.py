@@ -4,6 +4,7 @@ from datetime import datetime, timedelta
 from sqlalchemy.orm import Session
 
 from . import models
+from .auth import hash_password
 
 # 预设模块（顺序即 sort_order）——与前端 data.ts healthByPet.modules 一致
 PRESET_MODULES = [
@@ -131,7 +132,25 @@ TIMELINE = {
 }
 
 
+def seed_users_if_empty(db: Session) -> None:
+    """演示用户：与前端 src/api/authToken.ts 的 DEMO_ACCOUNT 同一套凭证，演示口径一致。"""
+    if db.query(models.User).count() > 0:
+        return
+    db.add(models.User(
+        id="usr_demo",
+        email="demo@petlog.app",
+        password_hash=hash_password("petlog123"),
+        name="梁欣",
+        avatar="👤",
+        created_at=datetime.now().isoformat(),
+    ))
+    db.commit()
+
+
 def seed_if_empty(db: Session) -> None:
+    # 用户种子独立判空，且必须先跑：老库 pets 已种过时也要能补上演示用户
+    seed_users_if_empty(db)
+
     if db.query(models.Pet).count() > 0:
         return
 

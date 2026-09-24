@@ -75,44 +75,6 @@ export interface Vlog {
   featured?: boolean;
 }
 
-export interface CreateAbility {
-  id: string;
-  emoji: string;
-  title: string;
-  subtitle: string;
-  tone: 'brand' | 'indigo' | 'accent';
-  wide?: boolean;
-}
-
-export interface ArtStyle {
-  id: string;
-  emoji: string;
-  label: string;
-}
-
-/** AI 创作作品（全局，不按宠物）。icon 为 emoji 占位，后端为图片 URL。 */
-export interface Artwork {
-  id: string;
-  kind: 'avatar' | 'sticker' | 'wallpaper';
-  style: string; // 风格中文名，如「卡通」
-  icon: string;
-  createdAt: string; // ISO
-  materialId?: string; // 生成时所用的源物料
-}
-
-/**
- * 创作物料：头像 / 表情包 / 壁纸的生成素材。
- * 来自看护页抓拍(snapshot) 或用户上传(upload)。icon 为 emoji 占位，后端为图片 URL。
- */
-export interface Material {
-  id: string;
-  source: 'snapshot' | 'upload';
-  icon: string; // emoji 缩略图占位
-  label: string; // 如「客厅抓拍」「上传照片」
-  createdAt: string; // ISO
-  petId?: string; // 抓拍时关联的宠物
-}
-
 /** 一条体重记录。 */
 export interface WeightEntry {
   date: string; // YYYY-MM-DD
@@ -191,11 +153,31 @@ export interface HealthModule {
   custom?: boolean; // 用户自定义模块，可删除
 }
 
+/** 当前登录用户；未登录时接口返回 null。 */
 export interface UserProfile {
+  id: string;
+  email: string;
   name: string;
-  avatar: string;
-  feishuBound: boolean;
-  petCount: number;
+  avatar: string; // emoji 占位，后端为头像 URL
+}
+
+/** 登录入参。 */
+export interface LoginInput {
+  email: string;
+  password: string;
+}
+
+/** 注册入参。name 选填，默认取邮箱 @ 前缀。 */
+export interface RegisterInput {
+  email: string;
+  password: string;
+  name?: string;
+}
+
+/** 登录/注册成功返回的会话：token 存本地，之后请求自动带 Authorization。 */
+export interface AuthSession {
+  token: string;
+  user: UserProfile;
 }
 
 export interface SettingRow {

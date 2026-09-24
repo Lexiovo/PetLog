@@ -12,6 +12,8 @@ _fd, _db_path = tempfile.mkstemp(suffix=".db")
 os.close(_fd)
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 os.environ["AI_PROVIDER"] = "mock"
+os.environ["JWT_SECRET"] = "test-secret"
+os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
 
 from app.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402

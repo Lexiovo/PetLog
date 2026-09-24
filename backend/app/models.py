@@ -24,6 +24,19 @@ def uid(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
 
+class User(Base):
+    """邮箱账号（登录方式 = 邮箱 + 密码）。"""
+
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("usr"))
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(255))  # pbkdf2_sha256$iters$salt$hash
+    name: Mapped[str] = mapped_column(String(80), default="")
+    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
+
+
 class Pet(Base):
     __tablename__ = "pets"
 

@@ -3,20 +3,15 @@
  */
 import {
   Alert,
-  ArtStyle,
-  Artwork,
   CameraFeed,
-  CreateAbility,
   Environment,
   HealthProfile,
-  Material,
   NotificationItem,
   Pet,
   PetStatus,
   SettingGroup,
   SootheOption,
   TimelineEvent,
-  UserProfile,
   Vlog,
 } from './types';
 
@@ -142,46 +137,10 @@ export const vlogHistory: Vlog[] = [
   { id: 'v3', title: '元气早晨', date: '9月5日', durationSec: 29, pushed: true, cover: '🎬' },
 ];
 
-export const createAbilities: CreateAbility[] = [
-  { id: 'avatar', emoji: '🎨', title: '宠物头像', subtitle: '一键生成专属头像', tone: 'brand' },
-  { id: 'sticker', emoji: '😹', title: '表情包', subtitle: '斗图神器', tone: 'accent' },
-  {
-    id: 'wallpaper',
-    emoji: '🖼️',
-    title: '定制壁纸',
-    subtitle: '支持卡通 / 油画 / 赛博 / 水彩 多风格',
-    tone: 'indigo',
-    wide: true,
-  },
-];
-
-export const artStyles: ArtStyle[] = [
-  { id: 'cartoon', emoji: '🖌️', label: '卡通' },
-  { id: 'oil', emoji: '🎭', label: '油画' },
-  { id: 'cyber', emoji: '🌆', label: '赛博' },
-  { id: 'water', emoji: '💧', label: '水彩' },
-  { id: 'sketch', emoji: '✏️', label: '手绘' },
-];
-
-export const artworks: Artwork[] = [
-  { id: 'w1', kind: 'wallpaper', style: '卡通', icon: '🖼️', createdAt: '2025-09-06T09:00:00.000Z' },
-  { id: 'w2', kind: 'wallpaper', style: '油画', icon: '🖼️', createdAt: '2025-09-05T09:00:00.000Z' },
-  { id: 'w3', kind: 'sticker', style: '卡通', icon: '😹', createdAt: '2025-09-04T09:00:00.000Z' },
-  { id: 'w4', kind: 'avatar', style: '水彩', icon: '🎨', createdAt: '2025-09-03T09:00:00.000Z' },
-  { id: 'w5', kind: 'wallpaper', style: '赛博', icon: '🖼️', createdAt: '2025-09-02T09:00:00.000Z' },
-];
-
-/** 创作物料库：抓拍/上传的照片素材（全局共享，emoji 占位）。 */
-export const materials: Material[] = [
-  { id: 'm1', source: 'snapshot', icon: '🐱', label: '客厅抓拍', createdAt: '2025-09-08T10:20:00.000Z', petId: 'cola' },
-  { id: 'm2', source: 'snapshot', icon: '😽', label: '窗边晒太阳', createdAt: '2025-09-07T15:02:00.000Z', petId: 'cola' },
-  { id: 'm3', source: 'upload', icon: '📷', label: '上传照片', createdAt: '2025-09-05T20:11:00.000Z' },
-];
-
-/** 通知中心（静态 mock）。 */
+/** 通知中心（App 消息推送收件箱种子）。 */
 export const notifications: NotificationItem[] = [
   { id: 'n1', icon: '⚠️', title: '检测到持续吠叫', desc: '可乐 · 建议远程安抚', time: '10:23', tone: 'warn' },
-  { id: 'n2', icon: '🎬', title: '今日 Vlog 已生成', desc: '「可乐的一天」已推送到飞书', time: '09:30', tone: 'brand' },
+  { id: 'n2', icon: '🎬', title: '今日 Vlog 已生成', desc: '「可乐的一天」已推送到 App 消息', time: '09:30', tone: 'brand' },
   { id: 'n3', icon: '💉', title: '疫苗即将到期', desc: '可乐 · 猫三联加强 11月20日', time: '昨天', tone: 'accent' },
 ];
 
@@ -373,13 +332,6 @@ export const healthByPet: Record<string, HealthProfile> = {
   },
 };
 
-export const user: UserProfile = {
-  name: '梁欣',
-  avatar: '👤',
-  feishuBound: true,
-  petCount: 3,
-};
-
 export const settingGroups: SettingGroup[] = [
   {
     id: 'device',
@@ -395,16 +347,12 @@ export const settingGroups: SettingGroup[] = [
     id: 'push',
     title: '推送与通知',
     rows: [
-      { id: 'feishu', icon: '💬', label: '飞书推送设置', value: '1–2 条/日' },
+      { id: 'appPush', icon: '🔔', label: 'App 消息推送', value: '已开启' },
       { id: 'dnd', icon: '⏰', label: '告警免打扰时段', value: '23:00–07:00' },
     ],
   },
   {
     id: 'misc',
-    rows: [
-      { id: 'family', icon: '👥', label: '家庭成员共享' },
-      { id: 'help', icon: '❓', label: '帮助与反馈' },
-      { id: 'about', icon: 'ℹ️', label: '关于 PetLog', value: 'v0.1' },
-    ],
+    rows: [{ id: 'settings', icon: '⚙️', label: '设置' }],
   },
 ];

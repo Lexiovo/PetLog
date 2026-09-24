@@ -189,3 +189,27 @@ class ClimateAutoOut(CamelModel):
     ac_on: bool = Field(alias="acOn")  # 执行后的空调状态
     control: str  # xiaomi-cloud | local-mock
     detail: str  # 判断依据（规则文案 / DeepSeek 理由）
+
+
+# ---------------------------------------------------------------- Auth（邮箱 + 密码）
+class RegisterIn(CamelModel):
+    email: str
+    password: str = Field(min_length=6)  # 更短 → 422
+    name: Optional[str] = None
+
+
+class LoginIn(CamelModel):
+    email: str
+    password: str
+
+
+class UserOut(CamelModel):
+    id: str
+    email: str
+    name: str
+    avatar: str
+
+
+class AuthSessionOut(CamelModel):
+    token: str
+    user: UserOut

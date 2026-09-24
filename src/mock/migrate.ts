@@ -1,7 +1,8 @@
 /**
- * v2 → v3 数据迁移。纯函数，无 IO。
+ * 数据迁移链（v2 → v3 → v4）。纯函数，无 IO。
  * v3 变更：记录补 kind 结构化字段、新增体重/体温/排便模块、
  * aiHint 静态文案升级为 insight 结构化分析结果。
+ * v4 变更：删除创作模块（artworks / materials）；通知中心改为可写收件箱 notifications。
  */
 import {
   HealthInsight,
@@ -74,6 +75,16 @@ function migrateProfile(p: HealthProfile): HealthProfile {
     modules,
     records,
   };
+}
+
+/**
+ * 把 v3 的 StoreState 升级为 v4：丢掉创作模块的两个键。
+ * notifications 不在旧数据里，交由 store.seedState 提供种子
+ * （Object.assign 是浅合并，缺失键不会覆盖种子）。
+ */
+export function migrateV3ToV4(data: Record<string, unknown>): Record<string, unknown> {
+  const { artworks: _artworks, materials: _materials, ...rest } = data;
+  return rest;
 }
 
 /**

@@ -38,7 +38,7 @@ export function VlogScreen() {
     await api.toggleVlogPushed(v.id);
     setActionOn(null);
     refresh();
-    toast(v.pushed ? '已取消推送' : '已推送到飞书', 'share');
+    toast(v.pushed ? '已取消推送' : '已推送到 App 消息', 'share');
   }
 
   async function onDelete() {
@@ -84,7 +84,7 @@ export function VlogScreen() {
         )}
 
         <View style={styles.pushNote}>
-          <Text style={styles.pushNoteText}>✅ 已通过飞书机器人推送 · 今日 09:30（1/2 条）</Text>
+          <Text style={styles.pushNoteText}>✅ 已通过 App 消息推送 · 今日 09:30（1/2 条）</Text>
         </View>
 
         <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} />
@@ -131,7 +131,7 @@ export function VlogScreen() {
           <ActionRow label="▶  播放" onPress={() => { const v = actionOn; setActionOn(null); setPlaying(v); }} />
           <ActionRow label="✏️  重命名" onPress={() => setRenaming(actionOn)} />
           <ActionRow
-            label={actionOn?.pushed ? '↩️  取消推送' : '📤  推送到飞书'}
+            label={actionOn?.pushed ? '↩️  取消推送' : '📤  推送到 App 消息'}
             onPress={() => actionOn && onTogglePush(actionOn)}
           />
           <ActionRow label="🗑️  删除" danger onPress={() => setConfirmDel(actionOn)} />

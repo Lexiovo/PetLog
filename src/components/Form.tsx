@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  TextInputProps,
   TouchableOpacity,
   View,
   ViewStyle,
@@ -23,6 +24,10 @@ export function Field({
   keyboardType,
   multiline,
   autoFocus,
+  secureTextEntry,
+  autoCapitalize,
+  autoCorrect,
+  textContentType,
 }: {
   label: string;
   value: string;
@@ -31,6 +36,13 @@ export function Field({
   keyboardType?: KeyboardTypeOptions;
   multiline?: boolean;
   autoFocus?: boolean;
+  /** 密码框用。 */
+  secureTextEntry?: boolean;
+  /** 邮箱/密码等需关掉自动大写。 */
+  autoCapitalize?: TextInputProps['autoCapitalize'];
+  autoCorrect?: boolean;
+  /** iOS 自动填充（邮箱 / 密码 / 昵称）。 */
+  textContentType?: TextInputProps['textContentType'];
 }) {
   return (
     <View style={styles.fieldWrap}>
@@ -44,6 +56,10 @@ export function Field({
         keyboardType={keyboardType}
         multiline={multiline}
         autoFocus={autoFocus}
+        secureTextEntry={secureTextEntry}
+        autoCapitalize={autoCapitalize}
+        autoCorrect={autoCorrect}
+        textContentType={textContentType}
       />
     </View>
   );
