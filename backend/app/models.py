@@ -37,6 +37,19 @@ class User(Base):
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
 
 
+class AiUsage(Base):
+    """AI 功能每日用量（按用户/日期/功能 计数，用于配额限流）。user_key 未登录时为 'anon'。"""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (UniqueConstraint("user_key", "date", "kind", name="uq_ai_usage"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_key: Mapped[str] = mapped_column(String(40), index=True)
+    date: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    kind: Mapped[str] = mapped_column(String(20))  # insight | climate
+    count: Mapped[int] = mapped_column(Integer, default=0)
+
+
 class Pet(Base):
     __tablename__ = "pets"
 

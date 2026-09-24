@@ -62,7 +62,9 @@ cd .. && EXPO_PUBLIC_API_BASE_URL=http://localhost:8000 npx expo start
 # 手机 Expo Go 联调：把地址换成电脑局域网 IP，如 http://192.168.1.100:8000
 ```
 
-- 接口测试：`cd backend && python -m pytest tests/`
+- 接口测试：`cd backend && python -m pytest tests/`（34 例）
+- **测试账号**（密码统一 `petlog123`）：`demo@petlog.app`、`test1@petlog.com` ~ `test5@petlog.com`，首次建库自动种子
+- **AI 配额**：健康分析 10 次/人/天、AI 联动 30 次/人/天（服务端代理成本闸门），测试账号 ×5；超限返回 429 中文提示
 - Docker 一键起前后端：`docker compose up --build`（api:8000 / web:8080）
 - 部署手册与环境变量：`docs/deploy.md`
 - 空调控制架构（HA 公网/内网）：`docs/architecture/ha-ac-control.md`

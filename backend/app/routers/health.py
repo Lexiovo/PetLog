@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from ..db import get_db
+from .. import auth
+from ..services import quota
 from ..models import HealthModule, HealthProfile, HealthRecord, Pet, WeightEntry, uid
 from ..schemas import (
     HealthInsightOut,
@@ -226,12 +228,22 @@ def get_insight(pet_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/pets/{pet_id}/insight/refresh", response_model=HealthInsightOut)
-def refresh_insight(pet_id: str, db: Session = Depends(get_db)):
-    """显式重新生成 AI 分析（不随数据变更自动重算，与前端契约一致）。"""
+def refresh_insight(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_optional_user),
+):
+    """显式重新生成 AI 分析（不随数据变更自动重算，与前端契约一致）。
+    受每日配额保护（服务端代理模式的成本闸门）。"""
     pet = _get_pet_or_404(db, pet_id)
     profile = db.get(HealthProfile, pet_id)
     if profile is None:
         raise HTTPException(404, "health profile not found")
+
+    # 配额：登录按人计，未登录走匿名桶；超限 429
+    user_key, is_test = quota.quota_of(user)
+    quota.consume(db, user_key, "insight", is_test)
+    db.commit()
 
     weights = db.query(WeightEntry).filter_by(pet_id=pet_id).order_by(WeightEntry.date).all()
     records = db.query(HealthRecord).filter_by(pet_id=pet_id).all()

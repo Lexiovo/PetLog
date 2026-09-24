@@ -34,6 +34,12 @@ class Settings:
     JWT_TTL_SECONDS: int = int(os.getenv("JWT_TTL_SECONDS", str(60 * 60 * 24 * 7)))  # 7 天
     PBKDF2_ITERATIONS: int = int(os.getenv("PBKDF2_ITERATIONS", "260000"))
 
+    # ---------------------------------------------------------------- AI 功能每日配额（服务端代理成本闸门）
+    # key 只存后端，用户走配额使用 AI；测试账号倍数放宽
+    QUOTA_INSIGHT_PER_DAY: int = int(os.getenv("QUOTA_INSIGHT_PER_DAY", "10"))  # 健康分析/人/天
+    QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
+    QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
+
     # ---------------------------------------------------------------- AI 联动空调
     CLIMATE_ON_THRESHOLD: float = float(os.getenv("CLIMATE_ON_THRESHOLD", "28"))  # ≥28℃ 建议开
     CLIMATE_TARGET_TEMP: int = int(os.getenv("CLIMATE_TARGET_TEMP", "26"))  # 开空调时设定温度

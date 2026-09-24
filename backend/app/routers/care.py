@@ -10,6 +10,8 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
+from .. import auth
+from ..services import quota
 from ..models import (
     Alert,
     CareStatus,
@@ -164,12 +166,21 @@ async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db)):
 
 
 @router.post("/environment/climate/auto", response_model=ClimateAutoOut)
-async def climate_auto(body: ClimateAutoIn | None = None, db: Session = Depends(get_db)):
+async def climate_auto(
+    body: ClimateAutoIn | None = None,
+    db: Session = Depends(get_db),
+    user=Depends(auth.get_optional_user),
+):
     """
     AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入/库存温度）
     → AI/规则判断 → 需要时通过米家云真实开关空调。
-    前端可在打开看护页时调用；也可由定时任务触发（后续接 scheduler）。
+    受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
+    # 配额：登录按人计，未登录走匿名桶；超限 429
+    user_key, is_test = quota.quota_of(user)
+    quota.consume(db, user_key, "climate", is_test)
+    db.commit()
+
     env = _env(db)
     temp = env.temp_c
     humidity = env.humidity
