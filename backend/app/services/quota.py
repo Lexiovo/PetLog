@@ -28,8 +28,8 @@ def daily_limit(kind: str, is_test: bool) -> int:
     return base * settings.QUOTA_TEST_MULTIPLIER if is_test else base
 
 
-def consume(db: Session, user_key: str, kind: str, is_test: bool = False) -> tuple[int, int]:
-    """扣一次配额；超限抛 429。返回 (本次后已用, 上限)。"""
+def ensure_available(db: Session, user_key: str, kind: str, is_test: bool = False) -> tuple[int, int]:
+    """扣配额前检查（不计数）；超限抛 429。返回 (当前已用, 上限)。"""
     limit = daily_limit(kind, is_test)
     today = date_cls.today().isoformat()
     row = db.query(models.AiUsage).filter_by(user_key=user_key, date=today, kind=kind).first()
@@ -37,12 +37,18 @@ def consume(db: Session, user_key: str, kind: str, is_test: bool = False) -> tup
     if used >= limit:
         label = KIND_LABEL.get(kind, "AI 功能")
         raise HTTPException(429, f"今日{label}次数已用完（{limit} 次/天），明天再来~")
+    return used, limit
+
+
+def record_usage(db: Session, user_key: str, kind: str) -> None:
+    """业务成功后记一次账（失败不扣次）。调用方随后 commit。"""
+    today = date_cls.today().isoformat()
+    row = db.query(models.AiUsage).filter_by(user_key=user_key, date=today, kind=kind).first()
     if row:
-        row.count = used + 1
+        row.count += 1
     else:
         db.add(models.AiUsage(user_key=user_key, date=today, kind=kind, count=1))
     db.flush()
-    return used + 1, limit
 
 
 def quota_of(user: models.User | None) -> tuple[str, bool]:

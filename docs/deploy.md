@@ -48,6 +48,8 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `PBKDF2_ITERATIONS` | `260000` | 密码哈希轮数（PBKDF2-HMAC-SHA256），一般不用改 |
 | `QUOTA_INSIGHT_PER_DAY` / `QUOTA_CLIMATE_PER_DAY` | 10 / 30 | AI 功能每日配额（每人每天，服务端代理成本闸门） |
 | `QUOTA_TEST_MULTIPLIER` | 5 | 测试账号（test1-5@petlog.com）配额倍数 |
+| `CORS_ALLOW_ORIGINS` | `*` | **生产改**为 web 域名白名单（逗号分隔）；登录接口自带 15 分钟防爆破限流 |
+| `SMTP_HOST/PORT/FROM/USER/AUTH_CODE` | 空 | 邮箱验证码/找回密码（QQ 授权码）；不配则跳过验证码。**授权码=半个密码，只放平台环境变量** |
 
 测试账号（密码统一 `petlog123`，仅供测试）：`demo@petlog.app`、`test1@petlog.com` ~ `test5@petlog.com`（库表首次建表自动种子，缺了会按邮箱幂等补齐）。
 

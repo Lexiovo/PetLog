@@ -32,6 +32,8 @@ import {
   Pet,
   PetStatus,
   RegisterInput,
+  ResetPasswordInput,
+  SendCodeInput,
   SettingGroup,
   SootheOption,
   TimelineEvent,
@@ -216,6 +218,7 @@ export const api = {
           email,
           password: input.password,
           name,
+          ...(input.code ? { code: input.code } : {}),
         }),
       );
     }
@@ -246,6 +249,33 @@ export const api = {
       token: uid('mock'),
       user: { id: a.id, email: a.email, name: a.name, avatar: a.avatar },
     });
+  },
+
+  /** 发送邮箱验证码（注册/找回密码）。mock 模式直接成功（无真实发信）。 */
+  async sendEmailCode(input: SendCodeInput): Promise<{ ok: true; ttlSeconds: number }> {
+    if (isRemote()) {
+      return httpJson('/api/auth/send-code', 'POST', { email: input.email.trim().toLowerCase(), scene: input.scene });
+    }
+    return { ok: true, ttlSeconds: 600 };
+  },
+
+  /** 邮箱验证码重置密码，成功返回新会话。 */
+  async resetPassword(input: ResetPasswordInput): Promise<AuthSession> {
+    if (isRemote()) {
+      return persistSession(
+        await httpJson<AuthSession>('/api/auth/reset-password', 'POST', {
+          email: input.email.trim().toLowerCase(),
+          code: input.code,
+          newPassword: input.newPassword,
+        }),
+      );
+    }
+    const p = await authState();
+    const a = p.accounts.find((x) => x.email === input.email.trim().toLowerCase());
+    if (!a) throw new Error('验证码错误或已过期');
+    a.password = input.newPassword;
+    await saveAuth(p);
+    return persistSession({ token: uid('mock'), user: { id: a.id, email: a.email, name: a.name, avatar: a.avatar } });
   },
 
   async logout(): Promise<{ ok: true }> {

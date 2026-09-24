@@ -1,5 +1,24 @@
-"""应用配置：全部来自环境变量，.env 由 uvicorn 自动加载或手动 export。"""
+"""应用配置：环境变量优先，缺省项从 backend/.env 读取（stdlib 实现，零依赖）。"""
 import os
+from pathlib import Path
+
+
+def _load_env_file(path: Path) -> None:
+    """极简 .env 加载：KEY=VALUE，# 注释；已存在的环境变量不覆盖（env 优先）。"""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.split(" #")[0].strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_env_file(Path(__file__).resolve().parent.parent / ".env")
 
 
 class Settings:
@@ -39,6 +58,18 @@ class Settings:
     QUOTA_INSIGHT_PER_DAY: int = int(os.getenv("QUOTA_INSIGHT_PER_DAY", "10"))  # 健康分析/人/天
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
+
+    # CORS：逗号分隔白名单；默认 * 仅限开发。生产配 web 实际域名，如 https://petlog.example.cn
+    CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "*")
+
+    # ---------------------------------------------------------------- SMTP（QQ/163 邮箱验证码、找回密码）
+    # 授权码不是邮箱密码；只放 .env / 部署平台环境变量，勿提交
+    SMTP_HOST: str = os.getenv("SMTP_HOST", "smtp.qq.com")
+    SMTP_PORT: int = int(os.getenv("SMTP_PORT", "465"))
+    SMTP_FROM: str = os.getenv("SMTP_FROM", "")
+    SMTP_USER: str = os.getenv("SMTP_USER", "")
+    SMTP_AUTH_CODE: str = os.getenv("SMTP_AUTH_CODE", "")
+    CODE_TTL_SECONDS: int = int(os.getenv("CODE_TTL_SECONDS", "600"))
 
     # ---------------------------------------------------------------- AI 联动空调
     CLIMATE_ON_THRESHOLD: float = float(os.getenv("CLIMATE_ON_THRESHOLD", "28"))  # ≥28℃ 建议开

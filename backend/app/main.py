@@ -1,12 +1,16 @@
 """PetLog 后端入口：FastAPI + CORS + 路由 + 种子。"""
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from .config import settings
 from .db import Base, SessionLocal, engine
 from .routers import auth, care, health, pets
 from .seed import seed_if_empty
+
+logger = logging.getLogger("petlog")
 
 
 @asynccontextmanager
@@ -17,16 +21,21 @@ async def lifespan(app: FastAPI):
         seed_if_empty(db)
     finally:
         db.close()
+    if settings.JWT_SECRET == "dev-secret-REDACTED":
+        # 泄漏默认密钥 = 任何人可伪造登录 token；部署平台必须覆盖 JWT_SECRET
+        logger.warning("⚠️ JWT_SECRET 仍是默认值！生产环境必须通过环境变量覆盖（见 docs/deploy.md）")
     yield
 
 
 app = FastAPI(title="PetLog API", version="0.1.0", lifespan=lifespan)
 
-# 开发期放开 CORS（Expo web dev server / 手机 Expo Go 都要能访问）
+# CORS：开发默认 *（Expo web dev server / 手机 Expo Go）；生产用 CORS_ALLOW_ORIGINS 白名单收紧
+_cors_origins = [o.strip() for o in settings.CORS_ALLOW_ORIGINS.split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    # Bearer token 不依赖 cookie；仅白名单模式开启 credentials（通配 + credentials 是非法组合）
+    allow_credentials="*" not in _cors_origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )
