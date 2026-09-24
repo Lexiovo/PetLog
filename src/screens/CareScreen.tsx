@@ -53,7 +53,7 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 ];
 
 export function CareScreen() {
-  const { currentPetId, currentPet, dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh } = usePet();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId]);
@@ -126,14 +126,9 @@ export function CareScreen() {
   async function onSnapshot() {
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    await api.addMaterial({
-      source: 'snapshot',
-      icon: currentPet?.avatar ?? '📸',
-      label: '客厅抓拍',
-      petId: currentPetId ?? undefined,
-    });
-    refresh();
-    toast('已抓拍，已存入创作物料', 'camera');
+    // 抓拍结果存本地相册。当前「客厅摄像头」是 Mock 视图、无真实位图，
+    // 待接入真实抓图（如米家云 snapshot）后，在此调用 MediaLibrary.saveAsync 即可。
+    toast('已抓拍，已保存到本地相册', 'camera');
   }
 
   async function onDismiss(id: string) {

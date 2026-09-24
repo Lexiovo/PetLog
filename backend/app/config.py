@@ -28,6 +28,12 @@ class Settings:
     XIAOMI_SENSOR_HUM_SIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_SIID", "2"))
     XIAOMI_SENSOR_HUM_PIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_PIID", "2"))
 
+    # ---------------------------------------------------------------- 邮箱密码登录
+    # 生产必须覆盖 JWT_SECRET；凭证只存后端，前端只拿 token
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "dev-secret-REDACTED")
+    JWT_TTL_SECONDS: int = int(os.getenv("JWT_TTL_SECONDS", str(60 * 60 * 24 * 7)))  # 7 天
+    PBKDF2_ITERATIONS: int = int(os.getenv("PBKDF2_ITERATIONS", "260000"))
+
     # ---------------------------------------------------------------- AI 联动空调
     CLIMATE_ON_THRESHOLD: float = float(os.getenv("CLIMATE_ON_THRESHOLD", "28"))  # ≥28℃ 建议开
     CLIMATE_TARGET_TEMP: int = int(os.getenv("CLIMATE_TARGET_TEMP", "26"))  # 开空调时设定温度

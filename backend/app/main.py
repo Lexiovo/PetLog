@@ -5,7 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .db import Base, SessionLocal, engine
-from .routers import care, health, pets
+from .routers import auth, care, health, pets
 from .seed import seed_if_empty
 
 
@@ -31,6 +31,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(pets.router, prefix="/api", tags=["pets"])
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(care.router, prefix="/api", tags=["care"])

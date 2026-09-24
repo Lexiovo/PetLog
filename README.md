@@ -23,7 +23,7 @@ npx expo start
 
 ```
 petlog/
-├─ App.tsx                    # 入口：底部 5 Tab 导航 + 自定义 TabBar（中间凸起「创作」）
+├─ App.tsx                    # 入口：底部 4 Tab 导航 + 自定义 TabBar
 ├─ src/
 │  ├─ theme.ts                # 设计变量（颜色/圆角/阴影，来自原型 CSS :root）
 │  ├─ mock/                   # ★ Mock 数据层，后端就绪后只换这里
@@ -33,12 +33,11 @@ petlog/
 │  ├─ context/PetContext.tsx  # 全局当前宠物态（顶部切换宠物）
 │  ├─ hooks/useAsync.ts       # 通用异步加载 hook（含 loading 骨架）
 │  ├─ components/             # 通用元件：Card / SectionTitle / 优先级标签 / 头部 …
-│  └─ screens/                # 5 个页面
+│  └─ screens/                # 4 个页面
 │     ├─ CareScreen.tsx       #   看护 P0：直播/状态/告警/远程安抚/环境联动/行为时间线
 │     ├─ VlogScreen.tsx       #   Vlog  P0：今日精选 + 往期日记
-│     ├─ CreateScreen.tsx     #   创作  P1：头像/表情包/壁纸 + 风格选择 + 作品墙
 │     ├─ RecordScreen.tsx     #   档案  P0：资料/AI 健康提示/体重趋势/档案模块
-│     └─ MeScreen.tsx         #   我的：用户/宠物管理/设备联动/推送设置
+│     └─ MeScreen.tsx         #   我的：用户/宠物管理/设备联动/设置（含家庭共享/帮助/关于）
 ```
 
 ## 交互（Mock 已可点）
@@ -46,7 +45,6 @@ petlog/
 - 顶部头像 → 弹层**切换宠物**（可乐 / 豆豆），各页数据随之刷新
 - 远程安抚三个按钮可点选、切换高亮
 - 环境联动开关可开合
-- 创作页风格可切换选中
 
 ## 接真后端
 
@@ -72,4 +70,6 @@ cd .. && EXPO_PUBLIC_API_BASE_URL=http://localhost:8000 npx expo start
 
 ## 说明
 
-Vlog、创作、物料等仍为 Mock + 模拟延迟。健康档案与看护模块已接后端（双模式），数据、告警、健康记录、环境温度等种子数据见 `backend/app/seed.py` 与 `src/mock/data.ts`。
+Vlog 仍为 Mock + 模拟延迟。健康档案与看护模块已接后端（双模式），数据、告警、健康记录、环境温度等种子数据见 `backend/app/seed.py` 与 `src/mock/data.ts`。
+
+推送通道只有 **App 消息**：告警与 Vlog 推送都写入 App 内「通知中心」（看护页铃铛），不再有飞书等第三方推送。

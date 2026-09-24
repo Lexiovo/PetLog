@@ -3,27 +3,35 @@
  * 双模式：
  * - 配置了 EXPO_PUBLIC_API_BASE_URL → 走真实后端（backend/，字段 camelCase 同构）
  * - 未配置 → 走本地 mock（内存态 + AsyncStorage），演示不依赖后端
- * 仅「健康档案 + 看护 + 宠物」接入后端；Vlog/创作/物料等仍为 mock（后端不在本期范围）。
+ * 仅「健康档案 + 看护 + 宠物」接入后端；Vlog 等仍为 mock（后端不在本期范围）。
  */
 import { API_BASE_URL, http, httpJson, isRemote } from '../api/client';
+import {
+  AuthPersist,
+  clearAuth,
+  loadAuth,
+  MockAccount,
+  saveAuth,
+  seedDemoAccount,
+  setAuthToken,
+} from '../api/authToken';
 import * as db from './data';
 import * as store from './store';
 import { generateHealthInsight, HealthInsightInput } from '../services/ai';
 import {
   Alert,
-  ArtStyle,
-  Artwork,
+  AuthSession,
   CameraFeed,
-  CreateAbility,
   Environment,
   HealthInsight,
   HealthModule,
   HealthProfile,
   HealthRecord,
-  Material,
+  LoginInput,
   NotificationItem,
   Pet,
   PetStatus,
+  RegisterInput,
   SettingGroup,
   SootheOption,
   TimelineEvent,
@@ -41,6 +49,37 @@ function clone<T>(v: T): T {
 async function read<T>(select: () => T): Promise<T> {
   await store.ready;
   return clone(select());
+}
+
+/** 随机 id（仅 mock 模式造用户 id / token 用；与 store.uid 同款格式）。 */
+function uid(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * 读登录态，并按模式维护本地账号列表。
+ *
+ * ⚠️ 不变式：accounts 里的**明文密码只允许存在于 mock 模式**。
+ * remote 模式账号在后端，本地必须是空 —— 含历史残留也一并清掉。
+ * 这是唯一决定「落不落明文密码」的地方；authToken.ts 只做纯存储。
+ */
+async function authState(): Promise<AuthPersist> {
+  const p = await loadAuth();
+  if (isRemote()) {
+    if (!p.accounts.length) return p;
+    const clean: AuthPersist = { ...p, accounts: [] };
+    await saveAuth(clean);
+    return clean;
+  }
+  return p.accounts.length ? p : seedDemoAccount(p);
+}
+
+/** 登录/注册成功后：落盘会话并把 token 交给 client。 */
+async function persistSession(s: AuthSession): Promise<AuthSession> {
+  const p = await authState();
+  await saveAuth({ token: s.token, user: s.user, accounts: p.accounts });
+  setAuthToken(s.token);
+  return s;
 }
 
 /** 按记录计算各模块 detail（条数 / 最近日期），避免与底层记录漂移。
@@ -136,15 +175,7 @@ export const api = {
 
   getVlogHistory: () => read<Vlog[]>(() => store.state.vlogHistory),
 
-  getCreateAbilities: () => read<CreateAbility[]>(() => db.createAbilities),
-
-  getArtStyles: () => read<ArtStyle[]>(() => db.artStyles),
-
-  getArtworks: () => read<Artwork[]>(() => store.state.artworks),
-
-  getMaterials: () => read<Material[]>(() => store.state.materials),
-
-  getNotifications: () => read<NotificationItem[]>(() => db.notifications),
+  getNotifications: () => read<NotificationItem[]>(() => store.state.notifications),
 
   getHealthProfile: async (petId: string): Promise<HealthProfile> => {
     if (isRemote()) return http<HealthProfile>(`/api/pets/${petId}/health-profile`);
@@ -153,9 +184,83 @@ export const api = {
     );
   },
 
-  getUser: () => read<UserProfile>(() => db.user),
-
   getSettingGroups: () => read<SettingGroup[]>(() => db.settingGroups),
+
+  // ---------------------------------------------------------------- Auth
+  /**
+   * 水合登录态：把持久化的 token 恢复进 client.ts，返回当前用户（null = 未登录）。
+   * AuthContext 挂载时调一次。remote 模式顺带用 /api/auth/me 校验 token，失效自愈清理。
+   */
+  async getUser(): Promise<UserProfile | null> {
+    const p = await authState();
+    setAuthToken(p.token);
+    if (!p.token || !p.user) return null;
+    if (isRemote()) {
+      try {
+        return await http<UserProfile>('/api/auth/me');
+      } catch {
+        // token 失效自愈：remote 下连本地残留账号一起抹掉
+        await clearAuth(false);
+        return null;
+      }
+    }
+    return p.user;
+  },
+
+  async register(input: RegisterInput): Promise<AuthSession> {
+    const email = input.email.trim().toLowerCase();
+    const name = input.name?.trim() || email.split('@')[0];
+    if (isRemote()) {
+      return persistSession(
+        await httpJson<AuthSession>('/api/auth/register', 'POST', {
+          email,
+          password: input.password,
+          name,
+        }),
+      );
+    }
+    const p = await authState();
+    if (p.accounts.some((a) => a.email === email)) throw new Error('该邮箱已注册');
+    const account: MockAccount = { id: uid('usr'), email, password: input.password, name, avatar: '🐾' };
+    const s: AuthSession = {
+      token: uid('mock'),
+      user: { id: account.id, email, name, avatar: account.avatar },
+    };
+    await saveAuth({ token: s.token, user: s.user, accounts: [...p.accounts, account] });
+    setAuthToken(s.token);
+    return s;
+  },
+
+  async login(input: LoginInput): Promise<AuthSession> {
+    const email = input.email.trim().toLowerCase();
+    if (isRemote()) {
+      return persistSession(
+        await httpJson<AuthSession>('/api/auth/login', 'POST', { email, password: input.password }),
+      );
+    }
+    const p = await authState();
+    const a = p.accounts.find((x) => x.email === email);
+    // 账号不存在与密码错误统一文案，不泄露是哪一个
+    if (!a || a.password !== input.password) throw new Error('邮箱或密码错误');
+    return persistSession({
+      token: uid('mock'),
+      user: { id: a.id, email: a.email, name: a.name, avatar: a.avatar },
+    });
+  },
+
+  async logout(): Promise<{ ok: true }> {
+    if (isRemote()) {
+      try {
+        await httpJson<{ ok: boolean }>('/api/auth/logout', 'POST');
+      } catch {
+        // JWT 无状态，服务端失败不阻塞本地清理
+      }
+    }
+    // remote 模式账号在后端：登出连本地残留明文账号一起抹掉
+    await clearAuth(!isRemote());
+    setAuthToken(null);
+    return { ok: true };
+  },
 
   // ---------------------------------------------------------------- Pet 写
   async addPet(input: Omit<Pet, 'id'>): Promise<Pet> {
@@ -186,31 +291,34 @@ export const api = {
     await store.ready;
     return store.renameVlog(id, title);
   },
+  /**
+   * 切换 Vlog 推送。推送通道只有 App 消息：切到「已推送」写入通知中心，
+   * 切回「未推送」回收那条消息。
+   */
   async toggleVlogPushed(id: string): Promise<Vlog | undefined> {
     await store.ready;
-    return store.toggleVlogPushed(id);
+    const v = store.toggleVlogPushed(id);
+    if (!v) return undefined;
+    const title = '今日 Vlog 已推送';
+    if (v.pushed) {
+      const now = new Date();
+      const hh = now.getHours().toString().padStart(2, '0');
+      const mm = now.getMinutes().toString().padStart(2, '0');
+      store.pushNotification({
+        icon: '🎬',
+        title,
+        desc: `「${v.title}」已推送到 App 消息`,
+        time: `${hh}:${mm}`,
+        tone: 'brand',
+      });
+    } else {
+      store.removeNotificationByTitle(title);
+    }
+    return v;
   },
   async deleteVlog(id: string): Promise<void> {
     await store.ready;
     store.deleteVlog(id);
-  },
-
-  // ---------------------------------------------------------------- Artwork / Material 写（mock only）
-  async addArtwork(input: Omit<Artwork, 'id' | 'createdAt'>): Promise<Artwork> {
-    await store.ready;
-    return store.addArtwork(input);
-  },
-  async deleteArtwork(id: string): Promise<void> {
-    await store.ready;
-    store.deleteArtwork(id);
-  },
-  async addMaterial(input: Omit<Material, 'id' | 'createdAt'>): Promise<Material> {
-    await store.ready;
-    return store.addMaterial(input);
-  },
-  async deleteMaterial(id: string): Promise<void> {
-    await store.ready;
-    store.deleteMaterial(id);
   },
 
   // ---------------------------------------------------------------- Health 写

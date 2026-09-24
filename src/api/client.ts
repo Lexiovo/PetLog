@@ -3,6 +3,8 @@
  * 未配置时 api.ts 回退本地 mock（演示不依赖后端）。
  * 字段命名与后端 schemas 一致（camelCase）。
  */
+import { getAuthToken } from './authToken';
+
 export const API_BASE_URL: string = process.env.EXPO_PUBLIC_API_BASE_URL || '';
 
 /** 是否走真实后端。 */
@@ -11,13 +13,27 @@ export function isRemote(): boolean {
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getAuthToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
+    headers: {
+      'Content-Type': 'application/json',
+      // 登录态由 api.ts 写入 authToken；未登录则不带（公开接口仍可用）
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
     ...init,
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`API ${res.status} ${path}: ${body.slice(0, 200)}`);
+    // FastAPI 的 HTTPException(detail=...) 是中文 UI 文案，直接当 Error.message 用
+    let msg = `API ${res.status} ${path}: ${body.slice(0, 200)}`;
+    try {
+      const d = JSON.parse(body) as { detail?: unknown };
+      if (d && typeof d.detail === 'string') msg = d.detail;
+    } catch {
+      // 非 JSON 错误体（如网关 502）保留原始格式
+    }
+    throw new Error(msg);
   }
   return (await res.json()) as T;
 }

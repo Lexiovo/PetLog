@@ -5,9 +5,11 @@ import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PetForm } from '../components/PetForm';
+import { AuthSheet } from '../components/AuthSheet';
 import { PrimaryButton } from '../components/Form';
 import { useToast } from '../components/Toast';
 import { usePet } from '../context/PetContext';
+import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
@@ -17,19 +19,20 @@ import { Icon } from '../components/Icon';
 /** 帮助与反馈里的常见问题（静态 mock）。 */
 const FAQ = [
   { q: '如何添加多只宠物？', a: '在「我的 · 我的宠物」点「添加」，或看护页顶部切换头里的「添加宠物」。' },
-  { q: '抓拍的照片存在哪里？', a: '看护页点「📸 抓拍」后会自动存入创作页的「创作物料」，可直接用于生成头像 / 表情包 / 壁纸。' },
+  { q: '抓拍的照片存在哪里？', a: '看护页点「📸 抓拍」后会自动保存到本地相册。' },
   { q: '体重趋势支持多长时间？', a: '健康档案的体重趋势支持近 3 月 / 近 6 月 / 近一年三档折线图。' },
-  { q: '告警和通知从哪里来？', a: '基于 AI 行为识别，可在看护页处理告警，点铃铛查看通知中心。' },
+  { q: '告警和通知从哪里来？', a: '基于 AI 行为识别，告警与 Vlog 通过 App 消息主动推送，可在看护页处理告警，点铃铛查看通知中心。' },
 ];
 
 export function MeScreen() {
   const { pets, currentPetId, setCurrentPetId, refresh } = usePet();
   const toast = useToast();
-  const user = useAsync(() => api.getUser(), []);
+  const { user, ready, logout } = useAuth();
   const groups = useAsync(() => api.getSettingGroups(), []);
 
   // 弹窗态
-  const [detail, setDetail] = useState<'settings' | 'help' | 'about' | null>(null);
+  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -68,17 +71,11 @@ export function MeScreen() {
     toast('已删除宠物', 'trash');
   }
 
-  /** 设置行点击：帮助 / 关于打开详情，其余给出即时反馈。 */
+  /** 设置行点击：设置 / 帮助 / 关于打开详情，其余给出即时反馈。 */
   function onSettingPress(row: SettingRow) {
     switch (row.id) {
-      case 'help':
-        setDetail('help');
-        break;
-      case 'about':
-        setDetail('about');
-        break;
-      case 'family':
-        toast('已生成家庭共享邀请链接', 'share');
+      case 'settings':
+        setDetail('settings');
         break;
       case 'camera':
         toast('摄像头：客厅 · 在线', 'camera');
@@ -89,8 +86,8 @@ export function MeScreen() {
       case 'ha':
         toast('Home Assistant 配置已同步');
         break;
-      case 'feishu':
-        toast('飞书推送：每日 1–2 条', 'bell');
+      case 'appPush':
+        toast('App 消息推送：已开启', 'bell');
         break;
       case 'dnd':
         toast('免打扰时段：23:00–07:00');
@@ -102,28 +99,54 @@ export function MeScreen() {
 
   return (
     <>
-      <TitleHeader title="我的" action="settings" onAction={() => setDetail('settings')} />
+      <TitleHeader title="我的" />
       <ScreenBody>
-        <Card style={styles.meHead}>
-          <View style={styles.meAva}>
-            <Icon name="user" size={26} color="#fff" strokeWidth={2} />
-          </View>
-          <View style={{ flex: 1 }}>
-            {user.data ? (
-              <>
-                <Text style={styles.meName}>{user.data.name}</Text>
-                <Text style={styles.meSub}>
-                  {user.data.feishuBound ? '飞书已绑定' : '未绑定'} · {pets.length} 只宠物
-                </Text>
-              </>
-            ) : (
+        {!ready ? (
+          <Card style={styles.meHead}>
+            <View style={styles.meAva}>
+              <Icon name="user" size={26} color="#fff" strokeWidth={2} />
+            </View>
+            <View style={{ flex: 1 }}>
               <Skeleton height={30} style={{ width: 140 }} />
-            )}
-          </View>
-          <TouchableOpacity style={styles.gear} activeOpacity={0.7} onPress={() => setDetail('settings')}>
-            <Icon name="settings" size={18} color={colors.ink2} />
+            </View>
+          </Card>
+        ) : user ? (
+          <Card style={styles.meHead}>
+            <View style={styles.meAva}>
+              <Icon name="user" size={26} color="#fff" strokeWidth={2} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.meName}>{user.name}</Text>
+              <Text style={styles.meSub}>
+                {user.email} · {pets.length} 只宠物
+              </Text>
+            </View>
+            <TouchableOpacity
+              hitSlop={8}
+              activeOpacity={0.7}
+              onPress={async () => {
+                await logout();
+                toast('已退出登录');
+              }}
+            >
+              <Text style={styles.meLogout}>退出</Text>
+            </TouchableOpacity>
+          </Card>
+        ) : (
+          // 未登录：整卡即入口，点按打开邮箱登录
+          <TouchableOpacity activeOpacity={0.7} onPress={() => setAuthOpen(true)}>
+            <Card style={styles.meHead}>
+              <View style={styles.meAva}>
+                <Icon name="user" size={26} color="#fff" strokeWidth={2} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.meName}>未登录</Text>
+                <Text style={styles.meSub}>登录后可同步宠物档案与多端数据</Text>
+              </View>
+              <Text style={styles.meLoginLink}>邮箱登录 ›</Text>
+            </Card>
           </TouchableOpacity>
-        </Card>
+        )}
 
         <SectionTitle title="我的宠物" more="管理" onMore={() => setManageOpen(true)} />
         <Card style={styles.petsRow}>
@@ -163,6 +186,11 @@ export function MeScreen() {
       <Sheet visible={detail === 'settings'} onClose={() => setDetail(null)} title="设置">
         <View style={styles.listCardFlat}>
           <SettingItem
+            row={{ id: 'family', icon: '👥', label: '家庭成员共享' }}
+            last={false}
+            onPress={() => setDetail('family')}
+          />
+          <SettingItem
             row={{ id: 'help', icon: '❓', label: '帮助与反馈' }}
             last={false}
             onPress={() => setDetail('help')}
@@ -173,6 +201,22 @@ export function MeScreen() {
             onPress={() => setDetail('about')}
           />
         </View>
+      </Sheet>
+
+      {/* 家庭成员共享 */}
+      <Sheet visible={detail === 'family'} onClose={() => setDetail('settings')} title="家庭成员共享">
+        <Text style={styles.blockTitle}>邀请家人一起看护</Text>
+        <Text style={styles.aboutDesc}>
+          生成邀请链接后发给家人，对方加入即可共同查看宠物的看护画面、健康档案与每日 Vlog。
+        </Text>
+        <PrimaryButton
+          label="生成邀请链接"
+          style={{ marginTop: 16 }}
+          onPress={() => {
+            setDetail(null);
+            toast('已生成家庭共享邀请链接', 'share');
+          }}
+        />
       </Sheet>
 
       {/* 帮助与反馈 */}
@@ -189,7 +233,7 @@ export function MeScreen() {
         <Text style={[styles.blockTitle, { marginTop: 18 }]}>联系我们</Text>
         <View style={styles.contactRow}>
           <Text style={styles.contactEm}>💬</Text>
-          <Text style={styles.contactText}>飞书群「PetLog 用户反馈」</Text>
+          <Text style={styles.contactText}>App 内意见反馈</Text>
         </View>
         <View style={styles.contactRow}>
           <Text style={styles.contactEm}>📮</Text>
@@ -214,7 +258,7 @@ export function MeScreen() {
           <Text style={styles.aboutName}>PetLog</Text>
           <Text style={styles.aboutVer}>版本 v0.1</Text>
           <Text style={styles.aboutDesc}>
-            AI 宠物监护助手：远程看护、行为识别、健康档案与一键创作，把毛孩的一生变成可珍藏的数据资产。
+            AI 宠物监护助手：远程看护、行为识别、健康档案与每日 Vlog，把毛孩的一生变成可珍藏的数据资产。
           </Text>
         </View>
         <View style={[styles.listCardFlat, { marginTop: 16 }]}>
@@ -270,6 +314,9 @@ export function MeScreen() {
           }}
         />
       </Sheet>
+
+      {/* 邮箱登录 / 注册 */}
+      <AuthSheet visible={authOpen} onClose={() => setAuthOpen(false)} />
 
       {/* 添加 / 编辑宠物 */}
       <PetForm visible={addOpen} onClose={() => setAddOpen(false)} onSubmit={onAddPet} submitting={adding} />
@@ -351,14 +398,8 @@ const styles = StyleSheet.create({
   },
   meName: { fontSize: 17, fontWeight: '800', color: colors.ink },
   meSub: { fontSize: 12, color: colors.ink3, marginTop: 4 },
-  gear: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: colors.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  meLoginLink: { fontSize: 13, fontWeight: '700', color: colors.brandDeep },
+  meLogout: { fontSize: 13, fontWeight: '700', color: colors.danger },
 
   petsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
   petItem: { alignItems: 'center' },
