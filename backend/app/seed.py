@@ -132,18 +132,32 @@ TIMELINE = {
 }
 
 
+TEST_ACCOUNTS = [
+    # 5 个测试账号 + 原演示账号；统一密码 petlog123（仅测试用，README 已注明）
+    ("usr_demo", "demo@petlog.app", "梁欣"),
+    ("usr_test1", "test1@petlog.com", "测试用户一"),
+    ("usr_test2", "test2@petlog.com", "测试用户二"),
+    ("usr_test3", "test3@petlog.com", "测试用户三"),
+    ("usr_test4", "test4@petlog.com", "测试用户四"),
+    ("usr_test5", "test5@petlog.com", "测试用户五"),
+]
+TEST_PASSWORD = "petlog123"
+
+
 def seed_users_if_empty(db: Session) -> None:
-    """演示用户：与前端 src/api/authToken.ts 的 DEMO_ACCOUNT 同一套凭证，演示口径一致。"""
-    if db.query(models.User).count() > 0:
-        return
-    db.add(models.User(
-        id="usr_demo",
-        email="demo@petlog.app",
-        password_hash=hash_password("petlog123"),
-        name="梁欣",
-        avatar="👤",
-        created_at=datetime.now().isoformat(),
-    ))
+    """测试/演示账号：与前端 src/api/authToken.ts 的 DEMO_ACCOUNT 同一套凭证。
+    按邮箱幂等补齐——老库已有用户时也会把缺的测试账号种上。"""
+    for uid_, email, name in TEST_ACCOUNTS:
+        if db.query(models.User).filter(models.User.email == email).first():
+            continue
+        db.add(models.User(
+            id=uid_,
+            email=email,
+            password_hash=hash_password(TEST_PASSWORD),
+            name=name,
+            avatar="👤" if uid_ == "usr_demo" else "🐾",
+            created_at=datetime.now().isoformat(),
+        ))
     db.commit()
 
 

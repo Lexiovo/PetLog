@@ -80,3 +80,19 @@ def get_current_user(
     if user is None:
         raise HTTPException(401, "请先登录")
     return user
+
+
+def get_optional_user(
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+) -> models.User | None:
+    """Bearer token → 用户；缺失 / 非法 → None（不抛错）。
+
+    用于 AI 配额等「登录了按人计费，没登录走匿名桶」的场景。
+    """
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    user_id = parse_token(authorization[len("Bearer ") :].strip())
+    if not user_id:
+        return None
+    return db.get(models.User, user_id)

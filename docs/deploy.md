@@ -46,6 +46,10 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `JWT_SECRET` | `dev-secret-REDACTED` | **邮箱登录 JWT 签名密钥，生产必须覆盖**（泄漏 = 可伪造登录态） |
 | `JWT_TTL_SECONDS` | `604800` | 登录有效期（秒），默认 7 天 |
 | `PBKDF2_ITERATIONS` | `260000` | 密码哈希轮数（PBKDF2-HMAC-SHA256），一般不用改 |
+| `QUOTA_INSIGHT_PER_DAY` / `QUOTA_CLIMATE_PER_DAY` | 10 / 30 | AI 功能每日配额（每人每天，服务端代理成本闸门） |
+| `QUOTA_TEST_MULTIPLIER` | 5 | 测试账号（test1-5@petlog.com）配额倍数 |
+
+测试账号（密码统一 `petlog123`，仅供测试）：`demo@petlog.app`、`test1@petlog.com` ~ `test5@petlog.com`（库表首次建表自动种子，缺了会按邮箱幂等补齐）。
 
 前端（构建时注入）：
 
