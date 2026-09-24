@@ -1,5 +1,24 @@
-"""应用配置：全部来自环境变量，.env 由 uvicorn 自动加载或手动 export。"""
+"""应用配置：环境变量优先，缺省项从 backend/.env 读取（stdlib 实现，零依赖）。"""
 import os
+from pathlib import Path
+
+
+def _load_env_file(path: Path) -> None:
+    """极简 .env 加载：KEY=VALUE，# 注释；已存在的环境变量不覆盖（env 优先）。"""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.split(" #")[0].strip().strip('"').strip("'")
+        if key and key not in os.environ:
+            os.environ[key] = value
+
+
+_load_env_file(Path(__file__).resolve().parent.parent / ".env")
 
 
 class Settings:

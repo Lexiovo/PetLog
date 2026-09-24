@@ -12,6 +12,9 @@ _fd, _db_path = tempfile.mkstemp(suffix=".db")
 os.close(_fd)
 os.environ["DATABASE_URL"] = f"sqlite:///{_db_path}"
 os.environ["AI_PROVIDER"] = "mock"
+# 测试不读本地 .env 的真实 SMTP（.env 不覆盖已存在的环境变量；发信测试用 monkeypatch）
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_AUTH_CODE"] = ""
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
 
