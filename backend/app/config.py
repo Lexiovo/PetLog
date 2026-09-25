@@ -59,6 +59,20 @@ class Settings:
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
 
+    # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
+    # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选
+    MIMO_API_KEY: str = os.getenv("MIMO_API_KEY", "")
+    MIMO_BASE_URL: str = os.getenv("MIMO_BASE_URL", "https://llm-gateway.example.internal")
+    MIMO_MODEL: str = os.getenv("MIMO_MODEL", "xiaomi/mimo-v2-omni")
+    MIMO_TIMEOUT: float = float(os.getenv("MIMO_TIMEOUT", "60"))
+
+    # ---------------------------------------------------------------- 精彩片段剪辑规则
+    VLOG_MAX_CLIPS: int = int(os.getenv("VLOG_MAX_CLIPS", "5"))          # 最多片段数
+    VLOG_CLIP_MIN_SEC: int = int(os.getenv("VLOG_CLIP_MIN_SEC", "5"))   # 单片段最短(秒)
+    VLOG_CLIP_MAX_SEC: int = int(os.getenv("VLOG_CLIP_MAX_SEC", "10"))  # 单片段最长(秒)
+    VLOG_TOTAL_MIN_SEC: int = int(os.getenv("VLOG_TOTAL_MIN_SEC", "30")) # 集锦总时长下限
+    VLOG_TOTAL_MAX_SEC: int = int(os.getenv("VLOG_TOTAL_MAX_SEC", "60")) # 集锦总时长上限
+
     # CORS：逗号分隔白名单；默认 * 仅限开发。生产配 web 实际域名，如 https://petlog.example.cn
     CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "*")
 
