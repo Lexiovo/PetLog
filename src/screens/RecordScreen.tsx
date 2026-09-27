@@ -21,7 +21,7 @@ const MODULE_EMOJIS = ['📁', '🧴', '🛁', '💊', '🦷', '🐾', '📏', '
 export function RecordScreen() {
   const { currentPet, currentPetId, dataVersion, refresh } = usePet();
   const toast = useToast();
-  const health = useAsync(() => api.getHealthProfile(currentPetId!), [currentPetId, dataVersion]);
+  const health = useAsync(() => api.getHealthProfile(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
   const [editPet, setEditPet] = useState(false);
   const [savingPet, setSavingPet] = useState(false);

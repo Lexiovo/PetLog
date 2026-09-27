@@ -56,11 +56,11 @@ export function CareScreen() {
   const { currentPetId, dataVersion, refresh } = usePet();
   const toast = useToast();
 
-  const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId]);
-  const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion]);
-  const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion]);
+  const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
+  const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
+  const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const env = useAsync(() => api.getEnvironment(), [dataVersion]);
-  const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion]);
+  const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
