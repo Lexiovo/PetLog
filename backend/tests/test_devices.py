@@ -100,3 +100,15 @@ def test_sensor_device_read_fallback(client):
     res = client.post("/api/environment/climate/auto", json={"tempC": 29}, headers=u)
     assert res.status_code == 200
     assert res.json()["decision"] is True  # 29℃ ≥ 28 应开空调（本地 mock 控制）
+
+
+def test_sensor_model_prop_mapping():
+    """传感器 siid/piid 按设备 model 自动映射（净化器 3/7、3/1；未收录机型回退 env 配置）。"""
+    from app.config import settings
+    from app.services.xiaomi_cloud import SENSOR_PROPS_BY_MODEL
+
+    t_sid, t_pid, h_sid, h_pid = SENSOR_PROPS_BY_MODEL["xiaomi.airp.ua3"]
+    assert (t_sid, t_pid) == (3, 7) and (h_sid, h_pid) == (3, 1)
+    # 未收录机型用 env 默认（温湿度计口径 2/1、2/2）
+    assert (settings.XIAOMI_SENSOR_TEMP_SIID, settings.XIAOMI_SENSOR_TEMP_PIID) == (2, 1)
+    assert (settings.XIAOMI_SENSOR_HUM_SIID, settings.XIAOMI_SENSOR_HUM_PIID) == (2, 2)

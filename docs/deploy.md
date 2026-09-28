@@ -40,7 +40,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `XIAOMI_USER` / `XIAOMI_PASS` | 空 | 米家云演示账号（方案 C，真实控制米家设备） |
 | `XIAOMI_SERVER` | `cn` | 小米云区域 |
 | `XIAOMI_AC_DID` | 空 | 空调伴侣 did（`python -m scripts.xiaomi_probe` 查询） |
-| `XIAOMI_SENSOR_DID` | 空 | 温湿度计 did（可选，AI 巡检真实读数） |
+| `XIAOMI_SENSOR_DID` | 空 | 传感器 did（可选）：温湿度计/空气净化器均可（siid/piid 按 model 自动映射，如 xiaomi.airp.ua3 已验证） |
 | `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
 | `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
 | `JWT_SECRET` | `dev-secret-REDACTED` | **邮箱登录 JWT 签名密钥，生产必须覆盖**（泄漏 = 可伪造登录态） |
