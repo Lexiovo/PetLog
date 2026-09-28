@@ -327,6 +327,7 @@ def deepseek_insight(inp: InsightInput) -> dict:
                 {"role": "user", "content": _build_user_message(inp)},
             ],
             "temperature": 0.4,
+            "max_tokens": 2000,  # 推理模型需给推理留空间
             "response_format": {"type": "json_object"},
         },
         timeout=settings.DEEPSEEK_TIMEOUT,
