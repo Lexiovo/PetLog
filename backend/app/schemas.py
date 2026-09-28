@@ -192,6 +192,46 @@ class AcToggleOut(CamelModel):
     ac_on: bool = Field(alias="acOn")
 
 
+class ConsultIn(CamelModel):
+    symptoms: str
+    duration: str = ""
+
+
+class ConsultOut(CamelModel):
+    summary: str
+    urgency: Literal["low", "medium", "high"]
+    see_vet: bool = Field(alias="seeVet")
+    home_care: list[str] = Field(alias="homeCare")
+    warning: str
+
+
+class VisionIn(CamelModel):
+    mode: Literal["poop", "food", "body"] = "poop"
+    image_url: str = Field(alias="imageUrl")  # http(s) 或 data URI base64
+
+
+class VisionOut(CamelModel):
+    mode: str
+    verdict: str
+    score: Optional[int] = None  # 便便模式 1-5
+    advice: str
+    detail: str
+
+
+class WeeklyReportOut(CamelModel):
+    title: str
+    body: str
+    highlights: list[str]
+    stars: int  # 1-5 本周健康指数
+
+
+class AlertExplainOut(CamelModel):
+    cause: str
+    severity: Literal["low", "medium", "high"]
+    action: str
+    is_urgent: bool = Field(alias="isUrgent")
+
+
 class ClimateAutoIn(CamelModel):
     """可选：前端手动喂给 AI 的当前室温（有真传感器时忽略）。"""
 

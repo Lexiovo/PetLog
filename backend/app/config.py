@@ -60,6 +60,7 @@ class Settings:
     QUOTA_INSIGHT_PER_DAY: int = int(os.getenv("QUOTA_INSIGHT_PER_DAY", "10"))  # 健康分析/人/天
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
+    QUOTA_AI_EXTRA_PER_DAY: int = int(os.getenv("QUOTA_AI_EXTRA_PER_DAY", "20"))  # AI 工具箱（问诊/识别/周报/解读）
 
     # CORS：逗号分隔白名单；默认 * 仅限开发。生产配 web 实际域名，如 https://petlog.example.cn
     CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "*")

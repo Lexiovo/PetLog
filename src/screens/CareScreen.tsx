@@ -11,6 +11,9 @@ import {
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
+import { AiConsultCard } from '../components/AiConsultCard';
+import { AiVisionCard } from '../components/AiVisionCard';
+import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
 import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -74,6 +77,7 @@ export function CareScreen() {
   // 弹窗
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [explainAlert, setExplainAlert] = useState<Alert | null>(null);
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
 
@@ -214,9 +218,34 @@ export function CareScreen() {
           ) : alertList.length === 0 ? (
             <Text style={styles.emptyText}>暂无告警，一切安好 🐾</Text>
           ) : (
-            alertList.map((a) => <AlertItem key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />)
+            alertList.map((a) => (
+              <AlertItem
+                key={a.id}
+                alert={a}
+                onDismiss={() => onDismiss(a.id)}
+                onExplain={() => setExplainAlert(a)}
+              />
+            ))
           )}
         </Card>
+
+        {/* AI 问诊 + 视觉识别 */}
+        <AiConsultCard petId={currentPetId} />
+        <AiVisionCard
+          petId={currentPetId}
+          onRecordPoop={(score) => {
+            if (!currentPetId) return;
+            void api
+              .addHealthRecord(currentPetId, {
+                moduleId: 'poop',
+                kind: 'poop',
+                title: 'AI 识别排便',
+                date: new Date().toISOString().slice(0, 10),
+                stoolScore: score as 1 | 2 | 3 | 4 | 5,
+              })
+              .then(refresh);
+          }}
+        />
 
         {/* 远程安抚 */}
         <SectionTitle title="远程安抚" priority="P0" code="6.3" />
@@ -300,10 +329,18 @@ export function CareScreen() {
           <Text style={styles.emptyText}>暂无告警 🐾</Text>
         ) : (
           alertList.map((a) => (
-            <AlertItem key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />
+            <AlertItem
+              key={a.id}
+              alert={a}
+              onDismiss={() => onDismiss(a.id)}
+              onExplain={() => setExplainAlert(a)}
+            />
           ))
         )}
       </Sheet>
+
+      {/* AI 告警解读 */}
+      <AiAlertExplainSheet alert={explainAlert} onClose={() => setExplainAlert(null)} />
 
       {/* 记一笔 */}
       <NoteSheet
@@ -332,7 +369,15 @@ function CamBtn({ label, onPress, active }: { label: string; onPress: () => void
   );
 }
 
-function AlertItem({ alert, onDismiss }: { alert: Alert; onDismiss: () => void }) {
+function AlertItem({
+  alert,
+  onDismiss,
+  onExplain,
+}: {
+  alert: Alert;
+  onDismiss: () => void;
+  onExplain: () => void;
+}) {
   const danger = alert.level === 'danger';
   return (
     <View style={[styles.alert, danger ? styles.alertDanger : styles.alertWarn]}>
@@ -342,6 +387,9 @@ function AlertItem({ alert, onDismiss }: { alert: Alert; onDismiss: () => void }
           {alert.time} {alert.title}
         </Text>
         <Text style={styles.alertDesc}>{alert.desc}</Text>
+        <TouchableOpacity activeOpacity={0.7} onPress={onExplain} hitSlop={6}>
+          <Text style={styles.alertExplain}>🤖 AI 解读</Text>
+        </TouchableOpacity>
       </View>
       <TouchableOpacity style={styles.alertDismiss} activeOpacity={0.7} onPress={onDismiss} hitSlop={6}>
         <Text style={styles.alertDismissText}>已处理</Text>
@@ -488,6 +536,7 @@ const styles = StyleSheet.create({
   alertDanger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerBorder },
   alertIc: { fontSize: 20 },
   alertTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
+  alertExplain: { fontSize: 11, fontWeight: '700', color: '#4A55C9', marginTop: 4 },
   alertDesc: { fontSize: 12, color: colors.ink2, marginTop: 2 },
   alertDismiss: {
     alignSelf: 'center',
