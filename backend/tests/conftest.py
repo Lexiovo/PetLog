@@ -15,6 +15,11 @@ os.environ["AI_PROVIDER"] = "mock"
 # 测试不读本地 .env 的真实 SMTP（.env 不覆盖已存在的环境变量；发信测试用 monkeypatch）
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_AUTH_CODE"] = ""
+# 同理不读真实米家云凭据：测试永远走本地 mock 控制，绝不碰真机
+os.environ["XIAOMI_USER"] = ""
+os.environ["XIAOMI_PASS"] = ""
+os.environ["XIAOMI_AC_DID"] = ""
+os.environ["XIAOMI_SENSOR_DID"] = ""
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
 
