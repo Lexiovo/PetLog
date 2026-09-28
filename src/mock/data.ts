@@ -112,6 +112,7 @@ export const environment: Environment = {
   humidity: 55,
   note: 'AI 体感判断联动空调 · Home Assistant',
   acOn: true,
+  purifierOn: false,
 };
 
 export const sootheOptions: SootheOption[] = [

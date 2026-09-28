@@ -165,12 +165,13 @@ class EnvironmentOut(CamelModel):
     humidity: float
     note: str
     ac_on: bool = Field(alias="acOn")
+    purifier_on: bool = Field(default=False, alias="purifierOn")
 
 
 class DeviceIn(CamelModel):
     provider: str = "xiaomi"
     provider_device_id: str = Field(alias="providerDeviceId")  # 米家 did / RTSP 流地址等稳定标识
-    device_type: Literal["camera", "ac_partner", "sensor"] = Field(alias="deviceType")
+    device_type: Literal["camera", "ac_partner", "sensor", "purifier"] = Field(alias="deviceType")
     display_name: str = Field(default="", alias="displayName")
 
 
@@ -230,6 +231,15 @@ class AlertExplainOut(CamelModel):
     severity: Literal["low", "medium", "high"]
     action: str
     is_urgent: bool = Field(alias="isUrgent")
+
+
+class PurifierToggleIn(CamelModel):
+    on: bool
+
+
+class PurifierToggleOut(CamelModel):
+    purifier_on: bool = Field(alias="purifierOn")
+
 
 
 class ClimateAutoIn(CamelModel):

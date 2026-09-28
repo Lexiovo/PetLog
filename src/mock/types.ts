@@ -49,6 +49,7 @@ export interface Environment {
   humidity: number;
   note: string;
   acOn: boolean;
+  purifierOn: boolean;
 }
 
 export interface SootheOption {
@@ -62,6 +63,20 @@ export interface CameraFeed {
   id: string;
   label: string; // 「客厅摄像头」
   online: boolean;
+}
+
+/**
+ * 账号绑定的设备（对齐后端 devices 表 DeviceOut）。
+ * camera 类型设备的 providerDeviceId 存播放地址（go2rtc 输出的 HLS/MJPEG 地址）。
+ */
+export interface Device {
+  id: string;
+  provider: string; // xiaomi | rtsp | generic
+  providerDeviceId: string; // 米家 did / RTSP 流地址 / HLS 播放地址
+  deviceType: 'camera' | 'ac_partner' | 'sensor';
+  displayName: string;
+  createdAt: string;
+  boundPetCount: number;
 }
 
 export interface Vlog {

@@ -25,10 +25,11 @@ async def _ensure_client():
     async with _lock:
         if _cached is not None:
             return _cached
-        from aiohttp import ClientSession
+        from aiohttp import ClientSession, TCPConnector
         from miservice import MiAccount, MiIOService
 
-        session = ClientSession()
+        # ssl=False：小米云证书链在部分环境(Python 3.14)校验失败，测试环境禁用证书验证
+        session = ClientSession(connector=TCPConnector(ssl=False))
         account = MiAccount(
             session,
             settings.XIAOMI_USER,
@@ -74,6 +75,17 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
                 )
             )
     return results
+
+
+async def set_purifier_power(on: bool) -> list:
+    """开/关空气净化器（miot-spec prop/set）。"""
+    _, _, service = await _ensure_client()
+    did = settings.XIAOMI_PURIFIER_DID
+    return [
+        await service.miot_set_prop(
+            did, (settings.XIAOMI_PURIFIER_POWER_SIID, settings.XIAOMI_PURIFIER_POWER_PIID), bool(on)
+        )
+    ]
 
 
 # 传感器属性映射：model → (温度 siid,piid, 湿度 siid,piid)。
