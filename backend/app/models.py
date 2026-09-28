@@ -37,6 +37,34 @@ class User(Base):
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
 
 
+class Device(Base):
+    """账号绑定的设备（摄像头 / 空调伴侣 / 温湿度计）。
+    (provider, provider_device_id) 全局唯一：同一真实设备不能被重复绑定。
+    provider_device_id 用设备平台的稳定标识（如米家 did），不能用会漂移的 IP。"""
+
+    __tablename__ = "devices"
+    __table_args__ = (UniqueConstraint("provider", "provider_device_id", name="uq_device_provider_did"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("dev"))
+    owner_user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(20), default="xiaomi")  # xiaomi | rtsp | generic
+    provider_device_id: Mapped[str] = mapped_column(String(80))
+    device_type: Mapped[str] = mapped_column(String(20))  # camera | ac_partner | sensor
+    display_name: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
+class PetDeviceBinding(Base):
+    """宠物 ↔ 设备绑定。一台设备可关联多只宠物（联合唯一防重复绑定）。"""
+
+    __tablename__ = "pet_device_bindings"
+    __table_args__ = (UniqueConstraint("pet_id", "device_id", name="uq_pet_device"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    device_id: Mapped[str] = mapped_column(String(40), ForeignKey("devices.id"), index=True)
+
+
 class AiUsage(Base):
     """AI 功能每日用量（按用户/日期/功能 计数，用于配额限流）。user_key 未登录时为 'anon'。"""
 
