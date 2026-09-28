@@ -167,6 +167,23 @@ class EnvironmentOut(CamelModel):
     ac_on: bool = Field(alias="acOn")
 
 
+class DeviceIn(CamelModel):
+    provider: str = "xiaomi"
+    provider_device_id: str = Field(alias="providerDeviceId")  # 米家 did / RTSP 流地址等稳定标识
+    device_type: Literal["camera", "ac_partner", "sensor"] = Field(alias="deviceType")
+    display_name: str = Field(default="", alias="displayName")
+
+
+class DeviceOut(CamelModel):
+    id: str
+    provider: str
+    provider_device_id: str = Field(alias="providerDeviceId")
+    device_type: str = Field(alias="deviceType")
+    display_name: str = Field(alias="displayName")
+    created_at: str = Field(alias="createdAt")
+    bound_pet_count: int = Field(default=0, alias="boundPetCount")
+
+
 class AcToggleIn(CamelModel):
     on: bool
 

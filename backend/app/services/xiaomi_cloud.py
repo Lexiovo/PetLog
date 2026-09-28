@@ -68,12 +68,12 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
     return results
 
 
-async def read_sensor() -> tuple[float | None, float | None] | None:
-    """读温湿度计（需已配 XIAOMI_SENSOR_DID）→ (温度℃, 湿度%)；未配置返回 None。"""
-    if not settings.XIAOMI_SENSOR_DID:
+async def read_sensor(did: str | None = None) -> tuple[float | None, float | None] | None:
+    """读温湿度计 → (温度℃, 湿度%)；did 可传（用户绑定的传感器），缺省用全局配置。"""
+    did = did or settings.XIAOMI_SENSOR_DID
+    if not did:
         return None
     _, _, service = await _ensure_client()
-    did = settings.XIAOMI_SENSOR_DID
     temp = await service.miot_get_prop(
         did, (settings.XIAOMI_SENSOR_TEMP_SIID, settings.XIAOMI_SENSOR_TEMP_PIID)
     )

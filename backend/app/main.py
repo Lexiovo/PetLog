@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .migrate import migrate_schema
-from .routers import auth, care, health, pets
+from .routers import auth, care, devices, health, pets
 from .seed import seed_if_empty
 
 logger = logging.getLogger("petlog")
@@ -46,6 +46,7 @@ app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(pets.router, prefix="/api", tags=["pets"])
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(care.router, prefix="/api", tags=["care"])
+app.include_router(devices.router, prefix="/api", tags=["devices"])
 
 
 @app.get("/api/health")

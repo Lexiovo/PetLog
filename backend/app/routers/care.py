@@ -12,9 +12,11 @@ from ..config import settings
 from ..db import get_db
 from .. import auth, models
 from ..services import quota
+from ..services.quota import is_test_email
 from ..models import (
     Alert,
     CareStatus,
+    Device,
     Environment,
     Pet,
     PetSootheActive,
@@ -41,6 +43,21 @@ from ..services.ownership import get_owned_pet
 
 router = APIRouter()
 
+
+
+
+def _require_ac_control(db: Session, user: models.User) -> None:
+    """空调控制权限：绑定 ac_partner 设备的账号，或授权演示/测试账号。
+    演示米家设备在用户自己的设备绑定落地前，只对明确授权账号开放（表结构文档口径）。"""
+    if is_test_email(user.email):
+        return
+    owns = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="ac_partner")
+        .first()
+    )
+    if owns is None:
+        raise HTTPException(403, "请先绑定空调设备（或使用团队测试账号）后再操作空调")
 
 # ---------------------------------------------------------------- 行为状态
 @router.get("/pets/{pet_id}/status", response_model=PetStatusOut)
@@ -149,6 +166,7 @@ def get_environment(db: Session = Depends(get_db), user: models.User = Depends(a
 @router.post("/environment/ac", response_model=AcToggleOut)
 async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     """空调开关。配置米家云后控制真实设备（米家 App 同步可见）；否则本地 mock。"""
+    _require_ac_control(db, user)
     env = _env(db)
     if xiaomi_cloud.is_configured():
         try:
@@ -173,6 +191,7 @@ async def climate_auto(
     → AI/规则判断 → 需要时通过米家云真实开关空调。
     受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
+    _require_ac_control(db, user)
     # 配额：按登录账号计；超限 429。先查后记，执行失败不扣次
     user_key, is_test = quota.quota_of(user)
     quota.ensure_available(db, user_key, "climate", is_test)
@@ -181,10 +200,19 @@ async def climate_auto(
     temp = env.temp_c
     humidity = env.humidity
 
-    # 1. 温湿度来源：真传感器优先，其次请求体（App 内手填/外接传感），最后库存
-    if xiaomi_cloud.is_configured() and settings.XIAOMI_SENSOR_DID:
+    # 1. 温湿度来源（口径：小米温湿度计）：用户绑定的 sensor 设备优先，
+    #    其次全局演示传感器，再次请求体（App 手填），最后库存
+    sensor_did = settings.XIAOMI_SENSOR_DID
+    bound_sensor = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="sensor")
+        .first()
+    )
+    if bound_sensor:
+        sensor_did = bound_sensor.provider_device_id
+    if xiaomi_cloud.is_configured() and sensor_did:
         try:
-            sensor = await xiaomi_cloud.read_sensor()
+            sensor = await xiaomi_cloud.read_sensor(sensor_did)
             if sensor and sensor[0] is not None:
                 temp, humidity = sensor[0], sensor[1]
         except Exception:
