@@ -1,7 +1,8 @@
-"""宠物 CRUD + 档案初始化（新增宠物自动建空健康档案与预设模块）。"""
+"""宠物 CRUD + 档案初始化。全部要求登录；宠物按 user_id 归属隔离（新增自动归当前账号）。"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from .. import auth, models
 from ..db import get_db
 from ..models import (
     Alert,
@@ -16,6 +17,7 @@ from ..models import (
 )
 from ..schemas import PetIn, PetOut
 from ..seed import PRESET_MODULES
+from ..services.ownership import get_owned_pet
 
 router = APIRouter()
 
@@ -28,21 +30,33 @@ def pet_out(p: Pet) -> PetOut:
 
 
 @router.get("/pets", response_model=list[PetOut])
-def list_pets(db: Session = Depends(get_db)):
-    return [pet_out(p) for p in db.query(Pet).order_by(Pet.id).all()]
+def list_pets(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """只返回当前账号的宠物。"""
+    pets = db.query(Pet).filter(Pet.user_id == user.id).order_by(Pet.id).all()
+    return [pet_out(p) for p in pets]
 
 
 @router.get("/pets/{pet_id}", response_model=PetOut)
-def get_pet(pet_id: str, db: Session = Depends(get_db)):
-    p = db.get(Pet, pet_id)
-    if p is None:
-        raise HTTPException(404, "pet not found")
-    return pet_out(p)
+def get_pet(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    return pet_out(get_owned_pet(db, user, pet_id))
 
 
 @router.post("/pets", response_model=PetOut)
-def create_pet(body: PetIn, db: Session = Depends(get_db)):
+def create_pet(
+    body: PetIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """新增宠物自动归属当前登录账号（不信任客户端传的 user_id）。"""
     p = Pet(
+        user_id=user.id,
         name=body.name, species=body.species, breed=body.breed, sex=body.sex,
         age_years=body.age_years, weight_kg=body.weight_kg, avatar=body.avatar,
         neutered=body.neutered,
@@ -67,10 +81,13 @@ def create_pet(body: PetIn, db: Session = Depends(get_db)):
 
 
 @router.patch("/pets/{pet_id}", response_model=PetOut)
-def update_pet(pet_id: str, body: PetIn, db: Session = Depends(get_db)):
-    p = db.get(Pet, pet_id)
-    if p is None:
-        raise HTTPException(404, "pet not found")
+def update_pet(
+    pet_id: str,
+    body: PetIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    p = get_owned_pet(db, user, pet_id)
     p.name = body.name
     p.species = body.species
     p.breed = body.breed
@@ -84,10 +101,12 @@ def update_pet(pet_id: str, body: PetIn, db: Session = Depends(get_db)):
 
 
 @router.delete("/pets/{pet_id}")
-def delete_pet(pet_id: str, db: Session = Depends(get_db)):
-    p = db.get(Pet, pet_id)
-    if p is None:
-        raise HTTPException(404, "pet not found")
+def delete_pet(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    p = get_owned_pet(db, user, pet_id)
     # 关联数据一并清理（先子后父）
     for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
                   Alert, TimelineEvent, CareStatus, PetSootheActive):
