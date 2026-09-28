@@ -47,6 +47,23 @@ def _reset_ratelimit_state():
 
 
 @pytest.fixture()
+def demo_headers(client):
+    """演示账号（cola/doudou 归属它）登录后的请求头。"""
+    res = client.post(
+        "/api/auth/login", json={"email": "demo@petlog.app", "password": "petlog123"}
+    )
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}
+
+
+def login_headers(client, email: str, password: str = "petlog123") -> dict:
+    """任意账号登录取请求头。"""
+    res = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}
+
+
+@pytest.fixture()
 def client():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)

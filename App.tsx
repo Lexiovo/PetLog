@@ -68,8 +68,8 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 export default function App() {
   return (
     <SafeAreaProvider>
-      <PetProvider>
-        <AuthProvider>
+      <AuthProvider>
+        <PetProvider>
           <ToastProvider>
             <NavigationContainer>
               <StatusBar style="dark" />
@@ -84,8 +84,8 @@ export default function App() {
               </Tab.Navigator>
             </NavigationContainer>
           </ToastProvider>
-        </AuthProvider>
-      </PetProvider>
+        </PetProvider>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

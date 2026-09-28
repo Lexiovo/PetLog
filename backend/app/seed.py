@@ -27,9 +27,9 @@ SOOTHE_OPTIONS = [
 
 PETS = [
     {"id": "cola", "name": "可乐", "species": "cat", "breed": "英国短毛猫", "sex": "male",
-     "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True},
+     "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True, "user_id": "usr_demo"},
     {"id": "doudou", "name": "豆豆", "species": "dog", "breed": "柯基", "sex": "female",
-     "age_years": 2, "weight_kg": 11.5, "avatar": "🐶", "neutered": False},
+     "age_years": 2, "weight_kg": 11.5, "avatar": "🐶", "neutered": False, "user_id": "usr_demo"},
 ]
 
 WEIGHTS = {

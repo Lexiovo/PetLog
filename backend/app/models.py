@@ -54,6 +54,11 @@ class Pet(Base):
     __tablename__ = "pets"
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("pet"))
+    # 归属账号（数据隔离）：新宠物一律取登录身份，不信客户端传值；
+    # 可空仅为旧库迁移兼容（迁移脚本回填演示宠物），归属校验对 NULL 一律 404
+    user_id: Mapped[str | None] = mapped_column(
+        String(40), ForeignKey("users.id"), index=True, nullable=True
+    )
     name: Mapped[str] = mapped_column(String(80))
     species: Mapped[str] = mapped_column(String(10))  # cat | dog
     breed: Mapped[str] = mapped_column(String(80))
