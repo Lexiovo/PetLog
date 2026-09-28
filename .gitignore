@@ -47,3 +47,9 @@ backend/.pytest_cache/
 # generated native folders
 /ios
 /android
+
+# 本地摄像头接入资产（二进制 + 含小米账号 token，不提交）
+/ffmpeg/
+/go2rtc_win64/
+/start.bat
+/stop.bat

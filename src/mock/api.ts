@@ -22,6 +22,7 @@ import {
   Alert,
   AuthSession,
   CameraFeed,
+  Device,
   Environment,
   HealthInsight,
   HealthModule,
@@ -141,6 +142,12 @@ export const api = {
   },
 
   getCamera: () => read<CameraFeed>(() => db.camera),
+
+  /** 当前账号绑定的设备列表。 */
+  getDevices: async (): Promise<Device[]> => {
+    if (isRemote()) return http<Device[]>('/api/devices');
+    return [];
+  },
 
   getStatus: async (petId: string): Promise<PetStatus> => {
     if (isRemote()) return http<PetStatus>(`/api/pets/${petId}/status`);
@@ -314,6 +321,32 @@ export const api = {
     }
     await store.ready;
     store.deletePet(id);
+  },
+
+  // ---------------------------------------------------------------- Device 写
+  async addDevice(input: {
+    provider?: string;
+    providerDeviceId: string;
+    deviceType: 'camera' | 'ac_partner' | 'sensor';
+    displayName?: string;
+  }): Promise<Device> {
+    if (isRemote()) return httpJson<Device>('/api/devices', 'POST', input);
+    // mock 回退：返回一个本地占位设备
+    return {
+      id: `dev_${Date.now()}`,
+      provider: input.provider ?? 'rtsp',
+      providerDeviceId: input.providerDeviceId,
+      deviceType: input.deviceType,
+      displayName: input.displayName ?? input.deviceType,
+      createdAt: new Date().toISOString(),
+      boundPetCount: 0,
+    };
+  },
+  async deleteDevice(id: string): Promise<void> {
+    if (isRemote()) {
+      await httpJson<{ ok: boolean }>(`/api/devices/${id}`, 'DELETE');
+      return;
+    }
   },
 
   // ---------------------------------------------------------------- Vlog 写（mock only）
