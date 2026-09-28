@@ -69,6 +69,17 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
     return results
 
 
+async def set_purifier_power(on: bool) -> list:
+    """开/关空气净化器（miot-spec prop/set）。"""
+    _, _, service = await _ensure_client()
+    did = settings.XIAOMI_PURIFIER_DID
+    return [
+        await service.miot_set_prop(
+            did, (settings.XIAOMI_PURIFIER_POWER_SIID, settings.XIAOMI_PURIFIER_POWER_PIID), bool(on)
+        )
+    ]
+
+
 async def read_sensor(did: str | None = None) -> tuple[float | None, float | None] | None:
     """读温湿度计 → (温度℃, 湿度%)；did 可传（用户绑定的传感器），缺省用全局配置。"""
     did = did or settings.XIAOMI_SENSOR_DID

@@ -209,3 +209,4 @@ class Environment(Base):
     humidity: Mapped[float] = mapped_column(Float, default=55)
     note: Mapped[str] = mapped_column(String(200), default="")
     ac_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    purifier_on: Mapped[bool] = mapped_column(Boolean, default=False)

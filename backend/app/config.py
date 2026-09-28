@@ -42,6 +42,10 @@ class Settings:
     XIAOMI_AC_POWER_PIID: int = int(os.getenv("XIAOMI_AC_POWER_PIID", "1"))
     XIAOMI_AC_TEMP_SIID: int = int(os.getenv("XIAOMI_AC_TEMP_SIID", "2"))
     XIAOMI_AC_TEMP_PIID: int = int(os.getenv("XIAOMI_AC_TEMP_PIID", "3"))
+    # 空气净化器（小米自家设备，走 miot 协议）
+    XIAOMI_PURIFIER_DID: str = os.getenv("XIAOMI_PURIFIER_DID", "")
+    XIAOMI_PURIFIER_POWER_SIID: int = int(os.getenv("XIAOMI_PURIFIER_POWER_SIID", "2"))
+    XIAOMI_PURIFIER_POWER_PIID: int = int(os.getenv("XIAOMI_PURIFIER_POWER_PIID", "1"))
     XIAOMI_SENSOR_TEMP_SIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_SIID", "2"))
     XIAOMI_SENSOR_TEMP_PIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_PIID", "1"))
     XIAOMI_SENSOR_HUM_SIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_SIID", "2"))

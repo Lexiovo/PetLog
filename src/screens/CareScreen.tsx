@@ -77,6 +77,7 @@ export function CareScreen() {
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
+  const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
   const [climateBusy, setClimateBusy] = useState(false);
 
   // 摄像头交互态（纯前端）
@@ -89,6 +90,7 @@ export function CareScreen() {
   const [noteOpen, setNoteOpen] = useState(false);
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
+  const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
 
   async function onSoothe(id: string) {
     if (!currentPetId) return;
@@ -109,6 +111,19 @@ export function CareScreen() {
     } catch {
       setAcLocal(!next); // 米家云控制失败 → 回滚
       toast('空调控制失败，请检查米家云配置');
+    }
+  }
+
+  async function onTogglePurifier() {
+    const next = !purifierValue;
+    setPurifierLocal(next); // 乐观切换
+    try {
+      await api.togglePurifier(next);
+      refresh();
+      toast(next ? '已开启净化器' : '已关闭净化器');
+    } catch {
+      setPurifierLocal(!next); // 米家云控制失败 → 回滚
+      toast('净化器控制失败，请检查米家云配置');
     }
   }
 
@@ -285,6 +300,20 @@ export function CareScreen() {
           <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, acValue ? styles.knobOn : styles.knobOff]} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* 空气净化器 */}
+        <View style={styles.env}>
+          <Text style={styles.envEm}>🌬️</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.envTitle}>空气净化器</Text>
+            <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
+          </View>
+          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier}>
+            <View style={[styles.switch, purifierValue ? styles.switchOn : styles.switchOff]}>
+              <View style={[styles.knob, purifierValue ? styles.knobOn : styles.knobOff]} />
             </View>
           </TouchableOpacity>
         </View>

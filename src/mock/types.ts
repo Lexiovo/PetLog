@@ -49,6 +49,7 @@ export interface Environment {
   humidity: number;
   note: string;
   acOn: boolean;
+  purifierOn: boolean;
 }
 
 export interface SootheOption {

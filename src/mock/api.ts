@@ -476,6 +476,11 @@ export const api = {
     store.setAcState(on);
     return { acOn: on };
   },
+  /** 切换空气净化器开关。 */
+  async togglePurifier(on: boolean): Promise<{ purifierOn: boolean }> {
+    if (isRemote()) return httpJson<{ purifierOn: boolean }>('/api/environment/purifier', 'POST', { on });
+    return { purifierOn: on };
+  },
   /** 触发一次安抚动作（持久化当前宠物的选择）。 */
   async triggerSoothe(petId: string, optionId: string): Promise<{ ok: true; optionId: string }> {
     if (isRemote()) {
