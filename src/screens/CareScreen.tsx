@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
   Pressable,
   StyleSheet,
@@ -62,8 +63,21 @@ export function CareScreen() {
   const env = useAsync(() => api.getEnvironment(), [dataVersion]);
   const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
+  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
+  const devices = useAsync(() => api.getDevices(), [dataVersion]);
+  const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
+  const frameUrl = cameraDevice?.providerDeviceId;
+
+  // 实时帧轮询：go2rtc 持续出 MJPEG，前端定时刷新取最新帧。
+  const [frameNonce, setFrameNonce] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
+    return () => clearInterval(t);
+  }, []);
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
+  const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
   const [climateBusy, setClimateBusy] = useState(false);
 
   // 摄像头交互态（纯前端）
@@ -76,6 +90,7 @@ export function CareScreen() {
   const [noteOpen, setNoteOpen] = useState(false);
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
+  const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
 
   async function onSoothe(id: string) {
     if (!currentPetId) return;
@@ -96,6 +111,19 @@ export function CareScreen() {
     } catch {
       setAcLocal(!next); // 米家云控制失败 → 回滚
       toast('空调控制失败，请检查米家云配置');
+    }
+  }
+
+  async function onTogglePurifier() {
+    const next = !purifierValue;
+    setPurifierLocal(next); // 乐观切换
+    try {
+      await api.togglePurifier(next);
+      refresh();
+      toast(next ? '已开启净化器' : '已关闭净化器');
+    } catch {
+      setPurifierLocal(!next); // 米家云控制失败 → 回滚
+      toast('净化器控制失败，请检查米家云配置');
     }
   }
 
@@ -158,16 +186,26 @@ export function CareScreen() {
         {/* 实时画面 */}
         <View style={styles.live}>
           <View style={styles.camLabel}>
-            <Text style={styles.camLabelText}>📷 客厅摄像头</Text>
+            <Text style={styles.camLabelText}>📷 {cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
           <View style={styles.liveBadge}>
             <View style={styles.liveDot} />
             <Text style={styles.liveBadgeText}>LIVE</Text>
           </View>
-          <View style={styles.liveCenter}>
-            <Text style={styles.liveEm}>{talking ? '🎙️' : '🎥'}</Text>
-            <Text style={styles.liveHint}>{talking ? '对讲中…' : '实时画面（Mock 视频）'}</Text>
-          </View>
+          {frameUrl ? (
+            <Image
+              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
+              style={styles.liveImg}
+              resizeMode="cover"
+            />
+          ) : (
+            <View style={styles.liveCenter}>
+              <Text style={styles.liveEm}>{talking ? '🎙️' : '🎥'}</Text>
+              <Text style={styles.liveHint}>
+                {talking ? '对讲中…' : '暂无摄像头，请在「我的」绑定'}
+              </Text>
+            </View>
+          )}
           {flash ? <View style={styles.flash} /> : null}
           <View style={styles.liveCtrl}>
             <CamBtn label="🔊 对讲" active={talking} onPress={onTalk} />
@@ -262,6 +300,20 @@ export function CareScreen() {
           <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, acValue ? styles.knobOn : styles.knobOff]} />
+            </View>
+          </TouchableOpacity>
+        </View>
+
+        {/* 空气净化器 */}
+        <View style={styles.env}>
+          <Text style={styles.envEm}>🌬️</Text>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.envTitle}>空气净化器</Text>
+            <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
+          </View>
+          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier}>
+            <View style={[styles.switch, purifierValue ? styles.switchOn : styles.switchOff]}>
+              <View style={[styles.knob, purifierValue ? styles.knobOn : styles.knobOff]} />
             </View>
           </TouchableOpacity>
         </View>
@@ -461,6 +513,7 @@ const styles = StyleSheet.create({
   liveCenter: { alignItems: 'center', opacity: 0.7 },
   liveEm: { fontSize: 40 },
   liveHint: { color: '#fff', fontSize: 13, marginTop: 4 },
+  liveImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   flash: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: 0.85 },
   liveCtrl: { position: 'absolute', bottom: 12, left: 12, right: 12, flexDirection: 'row', gap: 8 },
   liveCtrlBtn: {

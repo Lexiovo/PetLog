@@ -48,3 +48,13 @@ def migrate_schema(engine: Engine) -> None:
             len(orphans),
             [(r[0], r[1]) for r in orphans],
         )
+
+    # environment 表加 purifier_on 列（空气净化器）
+    if "environment" in insp.get_table_names():
+        env_cols = {c["name"] for c in insp.get_columns("environment")}
+        if "purifier_on" not in env_cols:
+            logger.info("migrating environment: add purifier_on column")
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE environment ADD COLUMN purifier_on BOOLEAN DEFAULT 0")
+                )

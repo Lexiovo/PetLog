@@ -6,14 +6,14 @@ import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PetForm } from '../components/PetForm';
 import { AuthSheet } from '../components/AuthSheet';
-import { PrimaryButton } from '../components/Form';
+import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
 import { usePet } from '../context/PetContext';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
-import { Pet, SettingGroup, SettingRow } from '../mock/types';
+import { Pet, Device, SettingGroup, SettingRow } from '../mock/types';
 import { Icon } from '../components/Icon';
 
 /** 帮助与反馈里的常见问题（静态 mock）。 */
@@ -29,6 +29,15 @@ export function MeScreen() {
   const toast = useToast();
   const { user, ready, logout } = useAuth();
   const groups = useAsync(() => api.getSettingGroups(), []);
+
+  // 设备绑定（摄像头等）
+  const [deviceVersion, setDeviceVersion] = useState(0);
+  const devices = useAsync(() => api.getDevices(), [deviceVersion]);
+  const [deviceSheet, setDeviceSheet] = useState(false);
+  const [camFormOpen, setCamFormOpen] = useState(false);
+  const [camName, setCamName] = useState('');
+  const [camUrl, setCamUrl] = useState('');
+  const [addingDevice, setAddingDevice] = useState(false);
 
   // 弹窗态
   const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | null>(null);
@@ -71,6 +80,29 @@ export function MeScreen() {
     toast('已删除宠物', 'trash');
   }
 
+  async function onAddCamera() {
+    if (!camName.trim() || !camUrl.trim()) return;
+    setAddingDevice(true);
+    await api.addDevice({
+      provider: 'rtsp',
+      providerDeviceId: camUrl.trim(),
+      deviceType: 'camera',
+      displayName: camName.trim(),
+    });
+    setAddingDevice(false);
+    setCamFormOpen(false);
+    setCamName('');
+    setCamUrl('');
+    setDeviceVersion((v) => v + 1);
+    toast('已添加摄像头', 'check');
+  }
+
+  async function onDeleteDevice(id: string) {
+    await api.deleteDevice(id);
+    setDeviceVersion((v) => v + 1);
+    toast('已删除设备', 'trash');
+  }
+
   /** 设置行点击：设置 / 帮助 / 关于打开详情，其余给出即时反馈。 */
   function onSettingPress(row: SettingRow) {
     switch (row.id) {
@@ -78,7 +110,7 @@ export function MeScreen() {
         setDetail('settings');
         break;
       case 'camera':
-        toast('摄像头：客厅 · 在线', 'camera');
+        setDeviceSheet(true);
         break;
       case 'climate':
         toast('智能家居联动已连接');
@@ -313,6 +345,53 @@ export function MeScreen() {
             setAddOpen(true);
           }}
         />
+      </Sheet>
+
+      {/* 设备管理（摄像头） */}
+      <Sheet visible={deviceSheet} onClose={() => { setDeviceSheet(false); setCamFormOpen(false); }} title="设备管理" tall>
+        {(devices.data ?? []).filter((d) => d.deviceType === 'camera').length === 0 ? (
+          <Text style={styles.aboutDesc}>暂无摄像头，点下方「添加摄像头」绑定你的设备</Text>
+        ) : (
+          <View style={{ gap: 10 }}>
+            {(devices.data ?? [])
+              .filter((d) => d.deviceType === 'camera')
+              .map((d) => (
+                <View key={d.id} style={styles.mgRow}>
+                  <Text style={styles.mgAvaEm}>📷</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.mgName}>{d.displayName}</Text>
+                    <Text style={styles.mgMeta} numberOfLines={1}>{d.providerDeviceId}</Text>
+                  </View>
+                  <TouchableOpacity hitSlop={6} style={styles.mgBtn} onPress={() => onDeleteDevice(d.id)}>
+                    <Text style={[styles.mgBtnText, { color: colors.danger }]}>删除</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+          </View>
+        )}
+        {camFormOpen ? (
+          <>
+            <Field label="名称" value={camName} onChangeText={setCamName} placeholder="如 客厅摄像头" />
+            <Field
+              label="播放地址"
+              value={camUrl}
+              onChangeText={setCamUrl}
+              placeholder="http://IP:1984/api/frame.jpeg?src=流名"
+              autoFocus
+            />
+            <SheetActions>
+              <GhostButton label="取消" onPress={() => setCamFormOpen(false)} />
+              <PrimaryButton
+                label="添加"
+                disabled={!camName.trim() || !camUrl.trim()}
+                loading={addingDevice}
+                onPress={onAddCamera}
+              />
+            </SheetActions>
+          </>
+        ) : (
+          <PrimaryButton label="＋ 添加摄像头" style={{ marginTop: 14 }} onPress={() => setCamFormOpen(true)} />
+        )}
       </Sheet>
 
       {/* 邮箱登录 / 注册 */}

@@ -31,6 +31,8 @@ from ..schemas import (
     ClimateAutoOut,
     EnvironmentOut,
     PetStatusOut,
+    PurifierToggleIn,
+    PurifierToggleOut,
     SootheIn,
     SootheOptionOut,
     SootheResultOut,
@@ -160,7 +162,10 @@ def _env(db: Session) -> Environment:
 def get_environment(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     """全局演示家庭环境（设备级隔离待 devices 表落地，见表结构文档第二批）。"""
     env = _env(db)
-    return EnvironmentOut(tempC=env.temp_c, humidity=env.humidity, note=env.note, acOn=env.ac_on)
+    return EnvironmentOut(
+        tempC=env.temp_c, humidity=env.humidity, note=env.note,
+        acOn=env.ac_on, purifierOn=env.purifier_on,
+    )
 
 
 @router.post("/environment/ac", response_model=AcToggleOut)
@@ -178,6 +183,24 @@ async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db), user: model
     env.ac_on = body.on
     db.commit()
     return AcToggleOut(acOn=env.ac_on)
+
+
+@router.post("/environment/purifier", response_model=PurifierToggleOut)
+async def toggle_purifier(
+    body: PurifierToggleIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """空气净化器开关。配置米家云后控制真实设备；否则本地 mock。"""
+    env = _env(db)
+    if xiaomi_cloud.is_configured() and settings.XIAOMI_PURIFIER_DID:
+        try:
+            await xiaomi_cloud.set_purifier_power(body.on)
+        except Exception as e:
+            raise HTTPException(502, f"米家云控制失败: {e}")
+    env.purifier_on = body.on
+    db.commit()
+    return PurifierToggleOut(purifierOn=env.purifier_on)
 
 
 @router.post("/environment/climate/auto", response_model=ClimateAutoOut)
