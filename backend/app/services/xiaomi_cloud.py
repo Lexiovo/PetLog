@@ -25,10 +25,11 @@ async def _ensure_client():
     async with _lock:
         if _cached is not None:
             return _cached
-        from aiohttp import ClientSession
+        from aiohttp import ClientSession, TCPConnector
         from miservice import MiAccount, MiIOService
 
-        session = ClientSession()
+        # ssl=False：小米云证书链在部分环境(Python 3.14)校验失败，测试环境禁用证书验证
+        session = ClientSession(connector=TCPConnector(ssl=False))
         account = MiAccount(
             session,
             settings.XIAOMI_USER,
