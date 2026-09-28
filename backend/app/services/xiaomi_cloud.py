@@ -51,8 +51,12 @@ async def list_devices() -> list[dict]:
     return await service.device_list("full")
 
 
+# miot 标准模式映射（lumi.acpartner.mcn02 实测：0=Auto,1=Cool,2=Dry,3=Heat,4=Fan）
+AC_MODES = {"auto": 0, "cool": 1, "dry": 2, "heat": 3, "fan": 4}
+
+
 async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
-    """开/关空调（miot-spec prop/set）；开启时可顺带设定目标温度。"""
+    """开/关空调（miot-spec prop/set）；开启时设目标温度 + 模式（默认制冷，可配）。"""
     _, _, service = await _ensure_client()
     did = settings.XIAOMI_AC_DID
     results = [
@@ -60,12 +64,16 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
             did, (settings.XIAOMI_AC_POWER_SIID, settings.XIAOMI_AC_POWER_PIID), bool(on)
         )
     ]
-    if on and target_temp is not None:
-        results.append(
-            await service.miot_set_prop(
-                did, (settings.XIAOMI_AC_TEMP_SIID, settings.XIAOMI_AC_TEMP_PIID), int(target_temp)
+    if on:
+        mode = AC_MODES.get(settings.XIAOMI_AC_MODE.lower())
+        if mode is not None:
+            results.append(await service.miot_set_prop(did, (2, 2), mode))
+        if target_temp is not None:
+            results.append(
+                await service.miot_set_prop(
+                    did, (settings.XIAOMI_AC_TEMP_SIID, settings.XIAOMI_AC_TEMP_PIID), int(target_temp)
+                )
             )
-        )
     return results
 
 
@@ -80,18 +88,40 @@ async def set_purifier_power(on: bool) -> list:
     ]
 
 
+# 传感器属性映射：model → (温度 siid,piid, 湿度 siid,piid)。
+# 不同设备的环境服务位置不同（按 miot-spec 实测）；未收录机型回退到 env 配置（温湿度计默认 2/1、2/2）。
+SENSOR_PROPS_BY_MODEL: dict[str, tuple[int, int, int, int]] = {
+    # 米家全效空气净化器 Ultra 增强版：环境服务 siid=3，温度 piid=7、湿度 piid=1
+    "xiaomi.airp.ua3": (3, 7, 3, 1),
+}
+
+_model_cache: dict[str, str] = {}
+
+
+async def _model_of(service, did: str) -> str:
+    """按 did 查设备 model（一次 device_list 全量缓存）。"""
+    if did not in _model_cache:
+        for d in await service.device_list("full"):
+            _model_cache[str(d.get("did", ""))] = str(d.get("model", ""))
+    return _model_cache.get(did, "")
+
+
 async def read_sensor(did: str | None = None) -> tuple[float | None, float | None] | None:
-    """读温湿度计 → (温度℃, 湿度%)；did 可传（用户绑定的传感器），缺省用全局配置。"""
+    """读温湿度传感器 → (温度℃, 湿度%)。
+    did 可传（用户绑定的传感器，如空气净化器/温湿度计），缺省用全局配置；
+    属性 siid/piid 按设备 model 自动映射，未收录机型回退 env 配置。"""
     did = did or settings.XIAOMI_SENSOR_DID
     if not did:
         return None
     _, _, service = await _ensure_client()
-    temp = await service.miot_get_prop(
-        did, (settings.XIAOMI_SENSOR_TEMP_SIID, settings.XIAOMI_SENSOR_TEMP_PIID)
+    model = await _model_of(service, did)
+    t_sid, t_pid, h_sid, h_pid = SENSOR_PROPS_BY_MODEL.get(
+        model,
+        (settings.XIAOMI_SENSOR_TEMP_SIID, settings.XIAOMI_SENSOR_TEMP_PIID,
+         settings.XIAOMI_SENSOR_HUM_SIID, settings.XIAOMI_SENSOR_HUM_PIID),
     )
-    hum = await service.miot_get_prop(
-        did, (settings.XIAOMI_SENSOR_HUM_SIID, settings.XIAOMI_SENSOR_HUM_PIID)
-    )
+    temp = await service.miot_get_prop(did, (t_sid, t_pid))
+    hum = await service.miot_get_prop(did, (h_sid, h_pid))
     return (
         float(temp) if temp is not None else None,
         float(hum) if hum is not None else None,
