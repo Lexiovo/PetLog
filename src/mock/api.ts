@@ -32,6 +32,10 @@ import {
   NotificationItem,
   Pet,
   PetStatus,
+  AiAlertExplanation,
+  AiConsultResult,
+  AiVisionResult,
+  AiWeeklyReport,
   RegisterInput,
   ResetPasswordInput,
   SendCodeInput,
@@ -283,6 +287,71 @@ export const api = {
     a.password = input.newPassword;
     await saveAuth(p);
     return persistSession({ token: uid('mock'), user: { id: a.id, email: a.email, name: a.name, avatar: a.avatar } });
+  },
+
+  // ---------------------------------------------------------------- AI 工具箱（问诊/识别/周报/告警解读）
+  /** AI 问诊：症状 → 初步判断 + 居家护理建议。 */
+  async aiConsult(
+    petId: string,
+    input: { symptoms: string; duration?: string },
+  ): Promise<AiConsultResult> {
+    if (isRemote()) {
+      return httpJson(`/api/pets/${petId}/ai/consult`, 'POST', {
+        symptoms: input.symptoms,
+        duration: input.duration ?? '',
+      });
+    }
+    // mock：本地规则化回复（演示不依赖后端）
+    await new Promise((r) => setTimeout(r, 600));
+    return {
+      summary: '疑似肠胃不适或应激，建议先观察精神与食欲变化',
+      urgency: 'medium',
+      seeVet: false,
+      homeCare: ['提供清淡易消化饮食', '保证充足饮水', '安静休息环境，避免打扰', '记录症状变化'],
+      warning: '以上为 AI 初步分析，不能替代执业兽医诊断',
+    };
+  },
+
+  /** AI 视觉识别：便便评分 / 食物热量 / 体况评估。 */
+  async aiVision(
+    petId: string,
+    input: { mode: 'poop' | 'food' | 'body'; imageUrl: string },
+  ): Promise<AiVisionResult> {
+    if (isRemote()) {
+      return httpJson(`/api/pets/${petId}/ai/vision`, 'POST', input);
+    }
+    await new Promise((r) => setTimeout(r, 800));
+    return {
+      mode: input.mode,
+      verdict: input.mode === 'poop' ? '便便偏软，评分 4/5' : input.mode === 'food' ? '识别为成猫粮，热量约 380kcal/100g' : '体况评分适中，身材匀称',
+      score: input.mode === 'poop' ? 4 : null,
+      advice: input.mode === 'poop' ? '注意饮食过渡，观察 1-2 天' : '保持当前喂养节奏',
+      detail: '本地演示识别结果',
+    };
+  },
+
+  /** AI 健康周报：本周数据 → 可分享文案。 */
+  async aiWeeklyReport(petId: string): Promise<AiWeeklyReport> {
+    if (isRemote()) return httpJson(`/api/pets/${petId}/ai/weekly-report`, 'POST');
+    await new Promise((r) => setTimeout(r, 900));
+    return {
+      title: '🐾 本周健康周报',
+      body: '本周整体状态良好，体重平稳，建议继续保持规律作息与均衡饮食。',
+      highlights: ['体重保持稳定', '饮食记录完整', '暂无异常告警'],
+      stars: 4,
+    };
+  },
+
+  /** AI 告警解读：告警 → 原因 / 严重度 / 处理建议。 */
+  async aiExplainAlert(alertId: string): Promise<AiAlertExplanation> {
+    if (isRemote()) return httpJson(`/api/alerts/${alertId}/ai/explain`, 'POST');
+    await new Promise((r) => setTimeout(r, 500));
+    return {
+      cause: '可能因环境变化或需求未满足引起',
+      severity: 'low',
+      action: '持续观察，必要时远程安抚',
+      isUrgent: false,
+    };
   },
 
   async logout(): Promise<{ ok: true }> {

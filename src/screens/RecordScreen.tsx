@@ -5,6 +5,7 @@ import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { PetForm } from '../components/PetForm';
 import { AiInsightCard } from '../components/AiInsightCard';
+import { AiWeeklyReportCard } from '../components/AiWeeklyReportCard';
 import { HealthTrendCard } from '../components/HealthTrendCard';
 import { ModuleSheet } from '../components/ModuleSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
@@ -87,6 +88,9 @@ export function RecordScreen() {
           loading={health.loading && !health.data}
           onRegenerated={refresh}
         />
+
+        {/* AI 健康周报 */}
+        <AiWeeklyReportCard petId={currentPetId} />
 
         {/* 健康趋势（体重 / 体温 / 排便） */}
         <SectionTitle title="健康趋势" more="记录体重" onMore={() => {

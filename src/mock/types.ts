@@ -198,6 +198,40 @@ export interface ResetPasswordInput {
 }
 
 /** 发送验证码入参。scene: register 注册 / reset 找回密码。 */
+/** AI 问诊结果。 */
+export interface AiConsultResult {
+  summary: string;
+  urgency: 'low' | 'medium' | 'high';
+  seeVet: boolean;
+  homeCare: string[];
+  warning: string;
+}
+
+/** AI 视觉识别结果（便便/食物/体况）。 */
+export interface AiVisionResult {
+  mode: 'poop' | 'food' | 'body';
+  verdict: string;
+  score?: number | null; // 便便模式 1-5
+  advice: string;
+  detail: string;
+}
+
+/** AI 健康周报。 */
+export interface AiWeeklyReport {
+  title: string;
+  body: string;
+  highlights: string[];
+  stars: number; // 1-5 本周健康指数
+}
+
+/** AI 告警解读。 */
+export interface AiAlertExplanation {
+  cause: string;
+  severity: 'low' | 'medium' | 'high';
+  action: string;
+  isUrgent: boolean;
+}
+
 export interface SendCodeInput {
   email: string;
   scene: 'register' | 'reset';
