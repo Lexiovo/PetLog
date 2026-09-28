@@ -31,7 +31,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./petlog.db` | MySQL：`mysql+pymysql://user:pass@host:3306/petlog?charset=utf8mb4` |
+| `DATABASE_URL` | `sqlite:////app/data/petlog.db` | **已定：SQLite + 挂载磁盘**（MySQL 成本高放弃）。路径必须落在磁盘挂载点（如 `/app/data/`），放容器内重建即丢；未来上 MySQL 只改此 URL |
 | `AI_PROVIDER` | `mock` | mock / deepseek |
 | `DEEPSEEK_API_KEY` | 空 | 仅后端持有，不进前端 bundle |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
@@ -71,7 +71,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
    ```
 3. **创建应用**：api 与 web 各建一个（或按平台规范一个应用两个组件）
 4. **配置环境变量**：api 配上表变量（生产 `AI_PROVIDER=deepseek` 时务必配 key）；web 配 `EXPO_PUBLIC_API_BASE_URL` 为 api 的内网访问地址
-5. **存储**：生产建议 MySQL（平台申请实例）→ `DATABASE_URL` 指过去；SQLite 仅限单实例演示（容器重建数据会丢，除非挂 volume）
+5. **存储**：已定 SQLite + 挂载磁盘（云端同学申请磁盘）→ `DATABASE_URL=sqlite:////<磁盘挂载点>/petlog.db`；⚠️ 文件必须在挂载点上，容器重建不丢；SQLite 仅限单实例部署
 6. **健康检查**：api 配 `GET /api/health`
 7. **端口/域名**：按平台流程申请，记下 api 与 web 的最终访问地址
 8. **发布后验证**：手机 Expo Go / 浏览器打开 web 地址 → 控制台确认 data source 是 backend → 健康档案增删改一条记录 → 刷新仍在（数据已落库）
