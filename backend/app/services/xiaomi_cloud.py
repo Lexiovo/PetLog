@@ -50,8 +50,12 @@ async def list_devices() -> list[dict]:
     return await service.device_list("full")
 
 
+# miot 标准模式映射（lumi.acpartner.mcn02 实测：0=Auto,1=Cool,2=Dry,3=Heat,4=Fan）
+AC_MODES = {"auto": 0, "cool": 1, "dry": 2, "heat": 3, "fan": 4}
+
+
 async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
-    """开/关空调（miot-spec prop/set）；开启时可顺带设定目标温度。"""
+    """开/关空调（miot-spec prop/set）；开启时设目标温度 + 模式（默认制冷，可配）。"""
     _, _, service = await _ensure_client()
     did = settings.XIAOMI_AC_DID
     results = [
@@ -59,12 +63,16 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
             did, (settings.XIAOMI_AC_POWER_SIID, settings.XIAOMI_AC_POWER_PIID), bool(on)
         )
     ]
-    if on and target_temp is not None:
-        results.append(
-            await service.miot_set_prop(
-                did, (settings.XIAOMI_AC_TEMP_SIID, settings.XIAOMI_AC_TEMP_PIID), int(target_temp)
+    if on:
+        mode = AC_MODES.get(settings.XIAOMI_AC_MODE.lower())
+        if mode is not None:
+            results.append(await service.miot_set_prop(did, (2, 2), mode))
+        if target_temp is not None:
+            results.append(
+                await service.miot_set_prop(
+                    did, (settings.XIAOMI_AC_TEMP_SIID, settings.XIAOMI_AC_TEMP_PIID), int(target_temp)
+                )
             )
-        )
     return results
 
 

@@ -36,6 +36,8 @@ yarn-error.*
 
 # backend
 backend/.env
+.mi.token
+backend/.mi.token
 backend/*.db
 backend/**/__pycache__/
 backend/.pytest_cache/

@@ -42,6 +42,8 @@ class Settings:
     XIAOMI_AC_POWER_PIID: int = int(os.getenv("XIAOMI_AC_POWER_PIID", "1"))
     XIAOMI_AC_TEMP_SIID: int = int(os.getenv("XIAOMI_AC_TEMP_SIID", "2"))
     XIAOMI_AC_TEMP_PIID: int = int(os.getenv("XIAOMI_AC_TEMP_PIID", "3"))
+    # 开空调时的模式：cool 制冷 / heat 制热 / auto / dry 除湿 / fan 送风（miot 标准映射）
+    XIAOMI_AC_MODE: str = os.getenv("XIAOMI_AC_MODE", "cool")
     XIAOMI_SENSOR_TEMP_SIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_SIID", "2"))
     XIAOMI_SENSOR_TEMP_PIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_PIID", "1"))
     XIAOMI_SENSOR_HUM_SIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_SIID", "2"))
