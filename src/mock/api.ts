@@ -208,6 +208,21 @@ export const api = {
    * 水合登录态：把持久化的 token 恢复进 client.ts，返回当前用户（null = 未登录）。
    * AuthContext 挂载时调一次。remote 模式顺带用 /api/auth/me 校验 token，失效自愈清理。
    */
+  /** 用户设置（推送开关/免打扰）。remote 落库；mock 返回即时值。 */
+  async getMySettings(): Promise<{ appPush: boolean; dnd: boolean; dndRange: string }> {
+    if (isRemote()) return http('/api/auth/me/settings');
+    return { appPush: true, dnd: true, dndRange: '23:00–07:00' };
+  },
+  async updateMySettings(
+    patch: { appPush?: boolean; dnd?: boolean },
+  ): Promise<{ appPush: boolean; dnd: boolean; dndRange: string }> {
+    if (isRemote()) {
+      const cur = await api.getMySettings();
+      return httpJson('/api/auth/me/settings', 'PATCH', { ...cur, ...patch });
+    }
+    return { appPush: true, dnd: true, dndRange: '23:00–07:00', ...patch };
+  },
+
   async getUser(): Promise<UserProfile | null> {
     const p = await authState();
     setAuthToken(p.token);

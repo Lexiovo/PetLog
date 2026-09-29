@@ -35,6 +35,8 @@ class User(Base):
     name: Mapped[str] = mapped_column(String(80), default="")
     avatar: Mapped[str] = mapped_column(String(20), default="🐾")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
+    # 用户设置（appPush / dnd 等），JSON 存储便于扩展
+    settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class Device(Base):

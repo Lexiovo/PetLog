@@ -172,7 +172,7 @@ def seed_if_empty(db: Session) -> None:
         db.add(models.SootheOption(**opt))
 
     db.add(models.Environment(id="default", temp_c=27.5, humidity=55,
-                              note="AI 体感判断联动空调 · Home Assistant", ac_on=True))
+                              note="AI 体感判断联动空调 · 米家云真实控制", ac_on=True))
 
     for p in PETS:
         db.add(models.Pet(**p))
