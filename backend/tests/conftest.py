@@ -20,6 +20,9 @@ os.environ["XIAOMI_USER"] = ""
 os.environ["XIAOMI_PASS"] = ""
 os.environ["XIAOMI_AC_DID"] = ""
 os.environ["XIAOMI_SENSOR_DID"] = ""
+# AI 也绝不触外网：测试只走规则/mock（LLM 测试用 monkeypatch 拦截 _chat）
+os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["CLIMATE_AI"] = "rule"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
 
