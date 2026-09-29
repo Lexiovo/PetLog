@@ -15,6 +15,7 @@ import { PetSwitchHeader } from '../components/PetSwitchHeader';
 import { AiConsultCard } from '../components/AiConsultCard';
 import { AiVisionCard } from '../components/AiVisionCard';
 import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
+import { AcSettingSheet } from '../components/AcSettingSheet';
 import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -92,6 +93,7 @@ export function CareScreen() {
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [explainAlert, setExplainAlert] = useState<Alert | null>(null);
+  const [acSettingOpen, setAcSettingOpen] = useState(false);
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
@@ -318,13 +320,25 @@ export function CareScreen() {
                   客厅 {env.data.tempC}℃ · 湿度 {env.data.humidity}%
                 </Text>
                 <Text style={styles.envSub}>{env.data.note}</Text>
+                {env.data.airQuality ? (
+                  <Text style={styles.airLine}>
+                    🌬️ PM2.5 {env.data.airQuality.pm25 ?? '—'} · CO₂ {env.data.airQuality.co2 ?? '—'}ppm
+                    {env.data.airQuality.hcho != null ? ` · 甲醛 ${env.data.airQuality.hcho}` : ''}
+                    {env.data.airQuality.filterLife != null ? ` · 滤芯 ${env.data.airQuality.filterLife}%` : ''}
+                  </Text>
+                ) : null}
               </>
             ) : (
               <Skeleton height={30} />
             )}
-            <TouchableOpacity activeOpacity={0.7} onPress={onClimateAuto} disabled={climateBusy}>
-              <Text style={styles.climateBtn}>{climateBusy ? '🤖 AI 巡检中…' : '🤖 AI 联动巡检'}</Text>
-            </TouchableOpacity>
+            <View style={styles.envBtnRow}>
+              <TouchableOpacity activeOpacity={0.7} onPress={onClimateAuto} disabled={climateBusy}>
+                <Text style={styles.climateBtn}>{climateBusy ? '🤖 AI 巡检中…' : '🤖 AI 联动巡检'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity activeOpacity={0.7} onPress={() => setAcSettingOpen(true)}>
+                <Text style={styles.climateBtn}>⚙️ 空调设定</Text>
+              </TouchableOpacity>
+            </View>
           </View>
           <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
@@ -390,6 +404,15 @@ export function CareScreen() {
           ))
         )}
       </Sheet>
+
+      {/* 空调设定 */}
+      <AcSettingSheet
+        visible={acSettingOpen}
+        acOn={acValue}
+        defaultTemp={26}
+        onClose={() => setAcSettingOpen(false)}
+        onApplied={refresh}
+      />
 
       {/* AI 告警解读 */}
       <AiAlertExplainSheet alert={explainAlert} onClose={() => setExplainAlert(null)} />
@@ -629,6 +652,8 @@ const styles = StyleSheet.create({
   envEm: { fontSize: 22 },
   envTitle: { fontSize: 14, fontWeight: '700', color: colors.ink },
   envSub: { fontSize: 11, color: colors.ink3, marginTop: 2 },
+  airLine: { fontSize: 11, color: colors.accent, marginTop: 4, fontWeight: '600' },
+  envBtnRow: { flexDirection: 'row', gap: 16 },
   climateBtn: {
     fontSize: 11,
     fontWeight: '700',

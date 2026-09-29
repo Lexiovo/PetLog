@@ -44,12 +44,22 @@ export interface TimelineEvent {
   act: string;
 }
 
+/** 空气质量读数（米家空气净化器；无设备时字段为 null）。 */
+export interface AirQuality {
+  pm25?: number | null;
+  co2?: number | null;
+  tvoc?: number | null;
+  hcho?: number | null;
+  filterLife?: number | null;
+}
+
 export interface Environment {
   tempC: number;
   humidity: number;
   note: string;
   acOn: boolean;
   purifierOn: boolean;
+  airQuality?: AirQuality | null;
 }
 
 export interface SootheOption {

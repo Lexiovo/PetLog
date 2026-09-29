@@ -6,7 +6,7 @@ import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PetForm } from '../components/PetForm';
 import { AuthSheet } from '../components/AuthSheet';
-import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
+import { Field, PrimaryButton, Segmented, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
 import { usePet } from '../context/PetContext';
 import { useAuth } from '../context/AuthContext';
@@ -37,6 +37,7 @@ export function MeScreen() {
   const [camFormOpen, setCamFormOpen] = useState(false);
   const [camName, setCamName] = useState('');
   const [camUrl, setCamUrl] = useState('');
+  const [devType, setDevType] = useState<'camera' | 'sensor' | 'ac_partner'>('camera');
   const [addingDevice, setAddingDevice] = useState(false);
 
   // 弹窗态
@@ -84,17 +85,18 @@ export function MeScreen() {
     if (!camName.trim() || !camUrl.trim()) return;
     setAddingDevice(true);
     await api.addDevice({
-      provider: 'rtsp',
+      provider: devType === 'camera' ? 'rtsp' : 'xiaomi',
       providerDeviceId: camUrl.trim(),
-      deviceType: 'camera',
+      deviceType: devType,
       displayName: camName.trim(),
     });
     setAddingDevice(false);
     setCamFormOpen(false);
     setCamName('');
     setCamUrl('');
+    setDevType('camera');
     setDeviceVersion((v) => v + 1);
-    toast('已添加摄像头', 'check');
+    toast('已添加设备', 'check');
   }
 
   async function onDeleteDevice(id: string) {
@@ -371,12 +373,22 @@ export function MeScreen() {
         )}
         {camFormOpen ? (
           <>
-            <Field label="名称" value={camName} onChangeText={setCamName} placeholder="如 客厅摄像头" />
+            <Segmented
+              label="设备类型"
+              value={devType}
+              options={[
+                { value: 'camera', label: '📷 摄像头' },
+                { value: 'sensor', label: '🌡️ 传感器' },
+                { value: 'ac_partner', label: '❄️ 空调' },
+              ]}
+              onChange={setDevType}
+            />
+            <Field label="名称" value={camName} onChangeText={setCamName} placeholder={devType === 'camera' ? '如 客厅摄像头' : devType === 'sensor' ? '如 客厅温湿度计' : '如 客厅空调'} />
             <Field
-              label="播放地址"
+              label={devType === 'camera' ? '播放地址' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder="http://IP:1984/api/frame.jpeg?src=流名"
+              placeholder={devType === 'camera' ? 'http://IP:1984/api/frame.jpeg?src=流名' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>
@@ -390,7 +402,7 @@ export function MeScreen() {
             </SheetActions>
           </>
         ) : (
-          <PrimaryButton label="＋ 添加摄像头" style={{ marginTop: 14 }} onPress={() => setCamFormOpen(true)} />
+          <PrimaryButton label="＋ 添加设备" style={{ marginTop: 14 }} onPress={() => setCamFormOpen(true)} />
         )}
       </Sheet>
 
