@@ -208,6 +208,21 @@ export const api = {
    * 水合登录态：把持久化的 token 恢复进 client.ts，返回当前用户（null = 未登录）。
    * AuthContext 挂载时调一次。remote 模式顺带用 /api/auth/me 校验 token，失效自愈清理。
    */
+  /** 用户设置（推送开关/免打扰）。remote 落库；mock 返回即时值。 */
+  async getMySettings(): Promise<{ appPush: boolean; dnd: boolean; dndRange: string }> {
+    if (isRemote()) return http('/api/auth/me/settings');
+    return { appPush: true, dnd: true, dndRange: '23:00–07:00' };
+  },
+  async updateMySettings(
+    patch: { appPush?: boolean; dnd?: boolean },
+  ): Promise<{ appPush: boolean; dnd: boolean; dndRange: string }> {
+    if (isRemote()) {
+      const cur = await api.getMySettings();
+      return httpJson('/api/auth/me/settings', 'PATCH', { ...cur, ...patch });
+    }
+    return { appPush: true, dnd: true, dndRange: '23:00–07:00', ...patch };
+  },
+
   async getUser(): Promise<UserProfile | null> {
     const p = await authState();
     setAuthToken(p.token);
@@ -520,6 +535,27 @@ export const api = {
     await store.ready;
     store.deleteWeightEntry(petId, date);
   },
+  /** 一键导出健康档案 PDF（Web 直接下载文件；mock/原生端给提示）。 */
+  async exportHealthPdf(petId: string): Promise<void> {
+    if (isRemote() && typeof document !== 'undefined') {
+      const token = (await import('../api/authToken')).getAuthToken();
+      const res = await fetch(`${API_BASE_URL}/api/pets/${petId}/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('导出失败，请稍后重试');
+      const blob = await res.blob();
+      const petName = await api.getPet(petId).then((p) => p?.name ?? 'pet');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `PetLog-健康档案-${petName}.pdf`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    }
+    // mock / 非 Web 端：演示提示（真实导出需连后端 + 浏览器）
+    await new Promise((r) => setTimeout(r, 400));
+  },
+
   /**
    * 重新生成 AI 健康分析（仅用户显式触发，不随数据变更自动重算）。
    * remote 模式下由后端调 DeepSeek/mock（key 不进前端 bundle）。

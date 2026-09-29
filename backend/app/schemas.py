@@ -299,6 +299,13 @@ class ResetPasswordIn(CamelModel):
     new_password: str = Field(min_length=6, alias="newPassword")
 
 
+class UserSettings(CamelModel):
+    """用户设置（未设置字段保持默认）。"""
+    app_push: bool = Field(default=True, alias="appPush")
+    dnd: bool = Field(default=True, alias="dnd")  # 免打扰 23:00-07:00
+    dnd_range: str = Field(default="23:00–07:00", alias="dndRange")
+
+
 class UserOut(CamelModel):
     id: str
     email: str

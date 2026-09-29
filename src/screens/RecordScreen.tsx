@@ -41,9 +41,24 @@ export function RecordScreen() {
     toast('资料已保存', 'check');
   }
 
+  const [exporting, setExporting] = useState(false);
+
+  async function onExportPdf() {
+    if (!currentPetId || exporting) return;
+    setExporting(true);
+    try {
+      await api.exportHealthPdf(currentPetId);
+      toast('健康档案 PDF 已导出', 'share');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '导出失败，请稍后重试');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function onModulePress(m: HealthModule) {
     if (m.id === 'export') {
-      toast('健康档案已导出（PDF）', 'share');
+      void onExportPdf();
       return;
     }
     setActiveModule(m);
@@ -55,7 +70,7 @@ export function RecordScreen() {
         title="健康档案"
         sub={`${currentPet?.name ?? ''}的一生数据资产`}
         action="⬆️"
-        onAction={() => toast('健康档案已导出（PDF）', 'share')}
+        onAction={onExportPdf}
       />
       <ScreenBody>
         {/* 宠物基础信息 */}

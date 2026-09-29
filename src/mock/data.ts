@@ -110,7 +110,7 @@ export const timelineByPet: Record<string, TimelineEvent[]> = {
 export const environment: Environment = {
   tempC: 27.5,
   humidity: 55,
-  note: 'AI 体感判断联动空调 · Home Assistant',
+  note: 'AI 体感判断联动空调 · 米家云真实控制',
   acOn: true,
   purifierOn: false,
 };
@@ -340,8 +340,7 @@ export const settingGroups: SettingGroup[] = [
     priority: 'P1',
     rows: [
       { id: 'camera', icon: '📷', label: '摄像头管理', value: '客厅 · 在线' },
-      { id: 'climate', icon: '❄️', label: '智能家居联动控温', value: '已连接' },
-      { id: 'ha', icon: '🏠', label: 'Home Assistant', value: '配置' },
+      { id: 'climate', icon: '❄️', label: '米家设备联动控温', value: '已连接' },
     ],
   },
   {

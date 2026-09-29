@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from .. import auth, models
 from ..config import settings
 from ..db import get_db
-from ..schemas import AuthSessionOut, LoginIn, RegisterIn, ResetPasswordIn, SendCodeIn, SendCodeOut, UserOut
+from ..schemas import AuthSessionOut, LoginIn, RegisterIn, ResetPasswordIn, SendCodeIn, SendCodeOut, UserOut, UserSettings
 from ..services import mailer, ratelimit
 
 router = APIRouter()
@@ -118,3 +118,19 @@ def logout():
 @router.get("/auth/me", response_model=UserOut)
 def me(user: models.User = Depends(auth.get_current_user)):
     return user_out(user)
+
+
+@router.get("/auth/me/settings", response_model=UserSettings)
+def get_my_settings(user: models.User = Depends(auth.get_current_user)):
+    return UserSettings(**(user.settings or {}))
+
+
+@router.patch("/auth/me/settings", response_model=UserSettings)
+def update_my_settings(
+    body: UserSettings,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    user.settings = body.model_dump(by_alias=True)
+    db.commit()
+    return UserSettings(**user.settings)
