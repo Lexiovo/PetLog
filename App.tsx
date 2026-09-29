@@ -70,9 +70,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <ToastProvider>
         <AuthGate>
         <PetProvider>
-          <ToastProvider>
             <NavigationContainer>
               <StatusBar style="dark" />
               <Tab.Navigator
@@ -85,9 +85,9 @@ export default function App() {
                 <Tab.Screen name="Me" component={MeScreen} />
               </Tab.Navigator>
             </NavigationContainer>
-          </ToastProvider>
         </PetProvider>
         </AuthGate>
+        </ToastProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
