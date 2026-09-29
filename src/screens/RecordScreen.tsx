@@ -7,6 +7,7 @@ import { PetForm } from '../components/PetForm';
 import { AiInsightCard } from '../components/AiInsightCard';
 import { AiWeeklyReportCard } from '../components/AiWeeklyReportCard';
 import { HealthTrendCard } from '../components/HealthTrendCard';
+import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { ModuleSheet } from '../components/ModuleSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -20,7 +21,7 @@ import { HealthModule, Pet } from '../mock/types';
 const MODULE_EMOJIS = ['📁', '🧴', '🛁', '💊', '🦷', '🐾', '📏', '🎓', '✂️', '🩹'];
 
 export function RecordScreen() {
-  const { currentPet, currentPetId, dataVersion, refresh } = usePet();
+  const { currentPet, currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
   const toast = useToast();
   const health = useAsync(() => api.getHealthProfile(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
@@ -62,6 +63,10 @@ export function RecordScreen() {
       return;
     }
     setActiveModule(m);
+  }
+
+  if (petsLoaded && pets.length === 0) {
+    return <EmptyPetGuide onAdded={refresh} />;
   }
 
   return (
