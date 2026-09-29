@@ -13,6 +13,7 @@ import {
 
 import { PetProvider } from './src/context/PetContext';
 import { AuthProvider } from './src/context/AuthContext';
+import { AuthGate } from './src/components/AuthGate';
 import { ToastProvider } from './src/components/Toast';
 import { colors } from './src/theme';
 import { Icon, IconName } from './src/components/Icon';
@@ -69,6 +70,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <AuthGate>
         <PetProvider>
           <ToastProvider>
             <NavigationContainer>
@@ -85,6 +87,7 @@ export default function App() {
             </NavigationContainer>
           </ToastProvider>
         </PetProvider>
+        </AuthGate>
       </AuthProvider>
     </SafeAreaProvider>
   );
