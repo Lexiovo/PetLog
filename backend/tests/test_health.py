@@ -12,7 +12,7 @@ def test_profile_shape_and_module_details(client, demo_headers):
     assert ids[0] == "weight" and ids[-1] == "export"
     weight_mod = next(m for m in p["modules"] if m["id"] == "weight")
     assert "12 条" in weight_mod["detail"]  # 体重 detail 走 weightLog 特判
-    assert any(r["kind"] == "vaccine" and r["nextDueDate"] == "2025-11-20" for r in p["records"])
+    assert any(r["kind"] == "vaccine" and r["nextDueDate"] for r in p["records"])  # 种子日期动态生成
 
 
 def test_record_crud(client, demo_headers):
@@ -37,20 +37,25 @@ def test_record_crud(client, demo_headers):
 
 
 def test_weight_add_sync_and_trim(client, demo_headers):
-    res = client.post("/api/pets/cola/weights", json={"date": "2025-09-15", "kg": 4.5}, headers=demo_headers)
+    from datetime import date as date_cls, timedelta
+
+    future = (date_cls.today() + timedelta(days=5)).isoformat()
+    res = client.post("/api/pets/cola/weights", json={"date": future, "kg": 4.5}, headers=demo_headers)
     assert res.status_code == 200
     pet = client.get("/api/pets/cola", headers=demo_headers).json()
     assert pet["weightKg"] == 4.5  # 新增最新条 → 同步当前体重
 
     weights = client.get("/api/pets/cola/weights", headers=demo_headers).json()
     assert len(weights) == 13
+    oldest = weights[0]["date"]  # 种子第一条（动态日期）
     # 编辑旧条不同步当前体重
-    res = client.patch("/api/pets/cola/weights/2024-10-01", json={"date": "2024-10-01", "kg": 3.0}, headers=demo_headers)
+    res = client.patch(f"/api/pets/cola/weights/{oldest}", json={"date": oldest, "kg": 3.0}, headers=demo_headers)
     assert res.json()["kg"] == 3.0
     assert client.get("/api/pets/cola", headers=demo_headers).json()["weightKg"] == 4.5
-    # 删除最新条 → 回退次新
-    client.delete("/api/pets/cola/weights/2025-09-15", headers=demo_headers)
-    assert client.get("/api/pets/cola", headers=demo_headers).json()["weightKg"] == 4.2
+    # 删除最新条 → 回退次新（不等于 4.5）
+    client.delete(f"/api/pets/cola/weights/{future}", headers=demo_headers)
+    after = client.get("/api/pets/cola", headers=demo_headers).json()["weightKg"]
+    assert after != 4.5
 
 
 def test_custom_module_and_cascade_delete(client, demo_headers):

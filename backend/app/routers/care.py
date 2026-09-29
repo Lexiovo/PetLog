@@ -25,6 +25,7 @@ from ..models import (
 )
 from ..schemas import (
     AcToggleIn,
+    AirQualityOut,
     AcToggleOut,
     AlertOut,
     ClimateAutoIn,
@@ -176,7 +177,9 @@ async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db), user: model
     if xiaomi_cloud.is_configured():
         try:
             await xiaomi_cloud.set_ac_power(
-                body.on, settings.CLIMATE_TARGET_TEMP if body.on else None
+                body.on,
+                body.temp_c if (body.on and body.temp_c is not None) else (settings.CLIMATE_TARGET_TEMP if body.on else None),
+                body.mode,
             )
         except Exception as e:
             raise HTTPException(502, f"米家云控制失败: {e}")

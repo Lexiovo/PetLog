@@ -19,15 +19,19 @@ const MODE_OPTS: { value: Mode; label: string }[] = [
   { value: 'body', label: '🐱 体况' },
 ];
 
-/** 内置示例图（公开图源，MiMo 直读 URL，零 bundle 体积）。 */
+/** 内置示例图（Unsplash 真实宠物图，后端代理下载转 base64 后送 MiMo）。 */
 const SAMPLE_IMAGES: { url: string; label: string }[] = [
   {
-    url: 'https://upload.wikimedia.org/wikipedia/commons/b/b6/Image_created_with_a_mobile_phone.png',
-    label: '示例图 1',
+    url: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?w=400',
+    label: '🐱 猫 · 体况',
   },
   {
-    url: 'https://www.w3schools.com/html/img_girl.jpg',
-    label: '示例图 2',
+    url: 'https://images.unsplash.com/photo-1574158622682-e40e69881006?w=400',
+    label: '🐱 猫 · 特写',
+  },
+  {
+    url: 'https://images.unsplash.com/photo-1543466835-00a7907e9de1?w=400',
+    label: '🐶 狗 · 体况',
   },
 ];
 

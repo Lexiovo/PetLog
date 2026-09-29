@@ -55,7 +55,7 @@ async def list_devices() -> list[dict]:
 AC_MODES = {"auto": 0, "cool": 1, "dry": 2, "heat": 3, "fan": 4}
 
 
-async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
+async def set_ac_power(on: bool, target_temp: int | None = None, mode: str | None = None) -> list:
     """开/关空调（miot-spec prop/set）；开启时设目标温度 + 模式（默认制冷，可配）。"""
     _, _, service = await _ensure_client()
     did = settings.XIAOMI_AC_DID
@@ -65,9 +65,9 @@ async def set_ac_power(on: bool, target_temp: int | None = None) -> list:
         )
     ]
     if on:
-        mode = AC_MODES.get(settings.XIAOMI_AC_MODE.lower())
-        if mode is not None:
-            results.append(await service.miot_set_prop(did, (2, 2), mode))
+        mode_val = AC_MODES.get((mode or settings.XIAOMI_AC_MODE).lower())
+        if mode_val is not None:
+            results.append(await service.miot_set_prop(did, (2, 2), mode_val))
         if target_temp is not None:
             results.append(
                 await service.miot_set_prop(
@@ -126,6 +126,31 @@ async def read_sensor(did: str | None = None) -> tuple[float | None, float | Non
         float(temp) if temp is not None else None,
         float(hum) if hum is not None else None,
     )
+
+
+async def read_air(did: str | None = None) -> dict | None:
+    """读空气质量（米家空气净化器 siid=3 环境服务 + siid=4 滤芯）。
+    非净化器/未配置返回 None。字段缺省为 None。"""
+    did = did or settings.XIAOMI_SENSOR_DID
+    if not did:
+        return None
+    _, _, service = await _ensure_client()
+    model = await _model_of(service, did)
+    if not model.startswith(("xiaomi.airp", "zhimi.airp")):  # 目前仅净化器系列有空气读数
+        return None
+    try:
+        pm25, co2, tvoc, hcho, filter_life = await service.miot_get_props(
+            did, [(3, 4), (3, 8), (3, 9), (3, 10), (4, 1)]
+        )
+        return {
+            "pm25": float(pm25) if pm25 is not None else None,
+            "co2": float(co2) if co2 is not None else None,
+            "tvoc": float(tvoc) if tvoc is not None else None,
+            "hcho": float(hcho) if hcho is not None else None,
+            "filterLife": int(filter_life) if filter_life is not None else None,
+        }
+    except Exception:
+        return None
 
 
 async def shutdown() -> None:

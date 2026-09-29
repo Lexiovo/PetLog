@@ -170,7 +170,11 @@ export const api = {
 
   getEnvironment: async (): Promise<Environment> => {
     if (isRemote()) return http<Environment>('/api/environment');
-    return read<Environment>(() => ({ ...db.environment, acOn: store.state.acOn }));
+    return read<Environment>(() => ({
+      ...db.environment,
+      acOn: store.state.acOn,
+      airQuality: { pm25: 2, co2: 490, tvoc: 1, hcho: 0.03, filterLife: 65 },
+    }));
   },
 
   /** 安抚选项：active 取当前宠物的持久化选择。 */
@@ -538,9 +542,18 @@ export const api = {
     await store.ready;
     store.dismissAlert(petId, id);
   },
-  /** 切换空调联动开关（持久化）。 */
-  async toggleAc(on: boolean): Promise<{ acOn: boolean }> {
-    if (isRemote()) return httpJson<{ acOn: boolean }>('/api/environment/ac', 'POST', { on });
+  /** 切换空调联动开关（持久化）；可选设定温度（℃）与模式（制冷/制热等）。 */
+  async toggleAc(
+    on: boolean,
+    opts?: { tempC?: number; mode?: 'auto' | 'cool' | 'dry' | 'heat' | 'fan' },
+  ): Promise<{ acOn: boolean }> {
+    if (isRemote()) {
+      return httpJson<{ acOn: boolean }>('/api/environment/ac', 'POST', {
+        on,
+        ...(opts?.tempC != null ? { tempC: opts.tempC } : {}),
+        ...(opts?.mode ? { mode: opts.mode } : {}),
+      });
+    }
     await store.ready;
     store.setAcState(on);
     return { acOn: on };

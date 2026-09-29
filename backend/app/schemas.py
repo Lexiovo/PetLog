@@ -160,11 +160,21 @@ class SootheResultOut(CamelModel):
     option_id: str = Field(alias="optionId")
 
 
+class AirQualityOut(CamelModel):
+    """空气质量（米家空气净化器读数，无设备时字段为 null）。"""
+    pm25: Optional[float] = None
+    co2: Optional[float] = None
+    tvoc: Optional[float] = None
+    hcho: Optional[float] = None
+    filter_life: Optional[int] = Field(default=None, alias="filterLife")
+
+
 class EnvironmentOut(CamelModel):
     temp_c: float = Field(alias="tempC")
     humidity: float
     note: str
     ac_on: bool = Field(alias="acOn")
+    air_quality: Optional[AirQualityOut] = Field(default=None, alias="airQuality")
     purifier_on: bool = Field(default=False, alias="purifierOn")
 
 
@@ -187,6 +197,8 @@ class DeviceOut(CamelModel):
 
 class AcToggleIn(CamelModel):
     on: bool
+    temp_c: Optional[float] = Field(default=None, alias="tempC")  # 开机设定温度
+    mode: Optional[Literal["auto", "cool", "dry", "heat", "fan"]] = None  # 开机模式
 
 
 class AcToggleOut(CamelModel):
