@@ -4,7 +4,10 @@
 """
 from datetime import date as date_cls
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from ..db import get_db
@@ -22,6 +25,7 @@ from ..schemas import (
     WeightEntryIn,
     WeightEntryOut,
 )
+from ..services.export_pdf import build_health_pdf
 from ..services.health_calc import build_profile, record_out, sync_pet_weight
 from ..services.insight import InsightInput, generate_insight
 from ..services.ownership import get_owned_pet
@@ -254,6 +258,29 @@ def _trim_weights(db: Session, pet_id: str) -> None:
     )
     for stale in rows[MAX_WEIGHT_ENTRIES:]:
         db.delete(stale)
+
+
+# ---------------------------------------------------------------- 导出
+@router.get("/pets/{pet_id}/export")
+def export_health_pdf(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """一键导出健康档案 PDF（浏览器直接下载）。"""
+    pet = get_owned_pet(db, user, pet_id)
+    profile = db.get(HealthProfile, pet_id)
+    weights = db.query(WeightEntry).filter_by(pet_id=pet_id).order_by(WeightEntry.date).all()
+    records = db.query(HealthRecord).filter_by(pet_id=pet_id).all()
+    if profile is None:
+        raise HTTPException(404, "health profile not found")
+    pdf_bytes = build_health_pdf(pet, profile, weights, list(records))
+    filename = f"PetLog-健康档案-{pet.name}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
 
 
 # ---------------------------------------------------------------- AI 分析

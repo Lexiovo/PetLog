@@ -96,3 +96,19 @@ def test_insight_refresh_overdue_vaccine(client, demo_headers):
     assert ins["score"] < 8
     assert any(s["level"] == "danger" for s in ins["signals"])
     assert ins["source"] == "mock"
+
+
+def test_export_pdf(client, demo_headers):
+    """一键导出：返回真 PDF 文件；越权 404。"""
+    res = client.get("/api/pets/cola/export", headers=demo_headers)
+    assert res.status_code == 200
+    assert res.headers["content-type"] == "application/pdf"
+    assert res.content[:5] == b"%PDF-"  # 真 PDF 文件头
+    assert len(res.content) > 1000  # 有实际内容
+    # 越权：test1 猜 cola 的导出 → 404
+    from tests.conftest import login_headers
+
+    h = login_headers(client, "test1@petlog.com")
+    assert client.get("/api/pets/cola/export", headers=h).status_code == 404
+    # 未登录 401
+    assert client.get("/api/pets/cola/export").status_code == 401
