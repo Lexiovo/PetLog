@@ -12,6 +12,7 @@ import {
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
+import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { AiConsultCard } from '../components/AiConsultCard';
 import { AiVisionCard } from '../components/AiVisionCard';
 import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
@@ -58,7 +59,7 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 ];
 
 export function CareScreen() {
-  const { currentPetId, dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
@@ -194,9 +195,13 @@ export function CareScreen() {
     return (
       <>
         <PetSwitchHeader />
-        <View style={styles.loadingFull}>
-          <ActivityIndicator color={colors.brand} />
-        </View>
+        {petsLoaded && pets.length === 0 ? (
+          <EmptyPetGuide onAdded={refresh} />
+        ) : (
+          <View style={styles.loadingFull}>
+            <ActivityIndicator color={colors.brand} />
+          </View>
+        )}
       </>
     );
   }

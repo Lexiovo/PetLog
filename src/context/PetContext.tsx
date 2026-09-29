@@ -12,6 +12,8 @@ interface PetContextValue {
   dataVersion: number;
   /** 冒泡 dataVersion，触发全 App 数据重取。 */
   refresh: () => void;
+  /** 首次拉取完成（区分加载中与真空列表）。 */
+  petsLoaded: boolean;
 }
 
 const PetContext = createContext<PetContextValue | null>(null);
@@ -26,6 +28,7 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
   const [pets, setPets] = useState<Pet[]>([]);
   const [currentPetId, setCurrentPetId] = useState<string | null>(null);
   const [dataVersion, setDataVersion] = useState(0);
+  const [petsLoaded, setPetsLoaded] = useState(false);
 
   const refresh = useCallback(() => setDataVersion((v) => v + 1), []);
 
@@ -43,6 +46,7 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     api.getPets().then((list) => {
       if (!alive) return;
+      setPetsLoaded(true);
       setPets(list);
       setCurrentPetId((prev) =>
         prev && list.some((p) => p.id === prev) ? prev : list[0]?.id ?? null,
@@ -61,8 +65,9 @@ export function PetProvider({ children }: { children: React.ReactNode }) {
       setCurrentPetId,
       dataVersion,
       refresh,
+      petsLoaded,
     }),
-    [pets, currentPetId, dataVersion, refresh],
+    [pets, currentPetId, dataVersion, refresh, petsLoaded],
   );
 
   return <PetContext.Provider value={value}>{children}</PetContext.Provider>;
