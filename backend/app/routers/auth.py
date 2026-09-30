@@ -174,7 +174,10 @@ def update_push(
     db: Session = Depends(get_db),
     user: models.User = Depends(auth.get_current_user),
 ):
-    """更新 App 消息推送偏好。免打扰时段为 24 小时制 HH:mm，允许跨零点。"""
+    """更新 App 消息推送偏好。免打扰时段为 24 小时制 HH:mm，允许跨零点。
+
+    字段级 PATCH：只改传了的字段，不整体替换（避免只发 {enabled} 把时段重置）。
+    """
     if body.enabled is not None:
         user.push_enabled = body.enabled
     for field, value in (("dnd_start", body.dnd_start), ("dnd_end", body.dnd_end)):

@@ -8,6 +8,7 @@ import { AiInsightCard } from '../components/AiInsightCard';
 import { AiHealthAssistantCard } from '../components/AiHealthAssistantCard';
 import { AnalysisHistorySheet } from '../components/AnalysisHistorySheet';
 import { HealthTrendCard } from '../components/HealthTrendCard';
+import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { ModuleSheet } from '../components/ModuleSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -23,7 +24,7 @@ import { HealthModule, Pet } from '../mock/types';
 const MODULE_ICONS = ['folder', 'droplet', 'bowl', 'pill', 'heart', 'paw', 'scale', 'stethoscope', 'scissors', 'shield'];
 
 export function RecordScreen() {
-  const { currentPet, currentPetId, dataVersion, refresh } = usePet();
+  const { currentPet, currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
   const toast = useToast();
   const health = useAsync(() => api.getHealthProfile(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
@@ -61,21 +62,41 @@ export function RecordScreen() {
     toast('资料已保存', 'check');
   }
 
+  const [exporting, setExporting] = useState(false);
+
+  async function onExportPdf() {
+    if (!currentPetId || exporting) return;
+    setExporting(true);
+    try {
+      await api.exportHealthPdf(currentPetId);
+      toast('健康档案 PDF 已导出', 'share');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '导出失败，请稍后重试');
+    } finally {
+      setExporting(false);
+    }
+  }
+
   function onModulePress(m: HealthModule) {
     if (m.id === 'export') {
-      toast('健康档案已导出（PDF）', 'share');
+      void onExportPdf();
       return;
     }
     setActiveModule(m);
+  }
+
+  if (petsLoaded && pets.length === 0) {
+    return <EmptyPetGuide onAdded={refresh} />;
   }
 
   return (
     <>
       <TitleHeader
         title="健康档案"
+        sub={`${currentPet?.name ?? ''}的一生数据资产`}
         action="export"
         actionLabel="一键导出"
-        onAction={() => toast('健康档案已导出（PDF）', 'share')}
+        onAction={onExportPdf}
         mark="bar"
         serif
       />

@@ -37,7 +37,8 @@ class User(Base):
     # 头像：图标名 / emoji，或用户上传后的 data URI / 图片 URL（故用 Text 不限长）
     avatar: Mapped[str] = mapped_column(Text, default="🐾")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
-    # App 消息推送偏好：总开关 + 免打扰时段（24 小时制 HH:mm）
+    # App 消息推送偏好：总开关 + 免打扰时段（24 小时制 HH:mm，允许跨零点）。
+    # 用三个专列而非 JSON：dnd_start/dnd_end 是可校验的时间，不是显示字符串。
     push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     dnd_start: Mapped[str] = mapped_column(String(5), default="23:00")
     dnd_end: Mapped[str] = mapped_column(String(5), default="07:00")

@@ -421,8 +421,9 @@ export const settingGroups: SettingGroup[] = [
     title: '设备管理',
     priority: 'P1',
     rows: [
-      { id: 'camera', icon: 'camera', label: '摄像头管理' },
-      { id: 'ac', icon: 'wind', label: '空调管理' },
+      // icon 用线性图标名（全站零 emoji）；value 是设备状态提示
+      { id: 'camera', icon: 'camera', label: '摄像头管理', value: '客厅 · 在线' },
+      { id: 'ac', icon: 'wind', label: '空调管理', value: '已连接' },
       { id: 'purifier', icon: 'sparkles', label: '空气净化器' },
     ],
   },

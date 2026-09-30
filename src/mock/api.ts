@@ -557,6 +557,27 @@ export const api = {
     await store.ready;
     store.deleteWeightEntry(petId, date);
   },
+  /** 一键导出健康档案 PDF（Web 直接下载文件；mock/原生端给提示）。 */
+  async exportHealthPdf(petId: string): Promise<void> {
+    if (isRemote() && typeof document !== 'undefined') {
+      const token = (await import('../api/authToken')).getAuthToken();
+      const res = await fetch(`${API_BASE_URL}/api/pets/${petId}/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('导出失败，请稍后重试');
+      const blob = await res.blob();
+      const petName = await api.getPet(petId).then((p) => p?.name ?? 'pet');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `PetLog-健康档案-${petName}.pdf`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    }
+    // mock / 非 Web 端：演示提示（真实导出需连后端 + 浏览器）
+    await new Promise((r) => setTimeout(r, 400));
+  },
+
   /**
    * 重新生成 AI 健康分析（仅用户显式触发，不随数据变更自动重算）。
    * remote 模式下由后端调 DeepSeek/mock（key 不进前端 bundle）。

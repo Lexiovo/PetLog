@@ -12,6 +12,7 @@ import {
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
+import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
 import { AcSettingSheet } from '../components/AcSettingSheet';
 import { Sheet } from '../components/Sheet';
@@ -59,7 +60,7 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 ];
 
 export function CareScreen() {
-  const { currentPetId, dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
@@ -161,8 +162,26 @@ export function CareScreen() {
   async function onSnapshot() {
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    // 抓拍结果存本地相册。当前「客厅摄像头」是 Mock 视图、无真实位图，
-    // 待接入真实抓图（如米家云 snapshot）后，在此调用 MediaLibrary.saveAsync 即可。
+    if (!frameUrl) {
+      toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
+      return;
+    }
+    // 抓拍当前帧：Web 端下载 jpg（绑定的是 go2rtc 帧地址）
+    if (typeof document !== 'undefined') {
+      try {
+        const res = await fetch(`${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast('已抓拍并保存到本地', 'camera');
+      } catch {
+        toast('抓拍失败，请检查摄像头流地址');
+      }
+      return;
+    }
     toast('已抓拍，已保存到本地相册', 'camera');
   }
 
@@ -177,9 +196,13 @@ export function CareScreen() {
     return (
       <>
         <PetSwitchHeader />
-        <View style={styles.loadingFull}>
-          <ActivityIndicator color={colors.brand} />
-        </View>
+        {petsLoaded && pets.length === 0 ? (
+          <EmptyPetGuide onAdded={refresh} />
+        ) : (
+          <View style={styles.loadingFull}>
+            <ActivityIndicator color={colors.brand} />
+          </View>
+        )}
       </>
     );
   }
@@ -392,8 +415,19 @@ export function CareScreen() {
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
         <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)}>
-          <Icon name="camera" size={64} color="#FFFFFF" strokeWidth={1.4} />
-          <Text style={styles.fullscreenHint}>全屏实时画面（Mock）· 点击任意处退出</Text>
+          {frameUrl ? (
+            <Image
+              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
+              style={styles.fullscreenImg}
+              resizeMode="contain"
+            />
+          ) : (
+            <>
+              <Icon name="camera" size={64} color="#FFFFFF" strokeWidth={1.4} />
+              <Text style={styles.fullscreenHint}>未绑定摄像头</Text>
+            </>
+          )}
+          <Text style={styles.fullscreenHint}>点击任意处退出全屏</Text>
         </Pressable>
       </Modal>
 
@@ -646,12 +680,14 @@ const styles = StyleSheet.create({
   camBtnOn: { backgroundColor: colors.brand },
   camBtnText: { color: '#FFFFFF', fontSize: 9, fontWeight: '600' },
 
+  // 深色媒体区：与 colors.media 同色（摄像头 / 全屏播放）
   fullscreen: {
     flex: 1,
     backgroundColor: '#2D2822',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  fullscreenImg: { width: '96%', height: '88%' },
   fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
 
   statusStrip: { flexDirection: 'row', alignItems: 'center', gap: 12 },

@@ -91,7 +91,7 @@ export function MeScreen() {
   }, [pushSheet]);
 
   // 弹窗态
-  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | null>(null);
+  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | 'privacy' | 'terms' | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -236,6 +236,7 @@ export function MeScreen() {
         setDeviceSheet('purifier');
         break;
       case 'appPush':
+        // 进推送弹窗：总开关 + 免打扰时段（HH:mm）一并编辑
         setPushSheet(true);
         break;
       default:
@@ -373,14 +374,12 @@ export function MeScreen() {
         <Text style={styles.aboutDesc}>
           生成邀请链接后发给家人，对方加入即可共同查看宠物的看护画面、健康档案与每日 Vlog。
         </Text>
-        <PrimaryButton
-          label="生成邀请链接"
-          style={{ marginTop: 16 }}
-          onPress={() => {
-            setDetail(null);
-            toast('已生成家庭共享邀请链接', 'share');
-          }}
-        />
+        <View style={styles.soonBadge}>
+          <Text style={styles.soonText}>🚀 即将上线</Text>
+        </View>
+        <Text style={styles.aboutDesc}>
+          家庭共享开发中，敬请期待。当前账号数据仅本人可见（服务端按账号隔离）。
+        </Text>
       </Sheet>
 
       {/* 帮助与反馈 */}
@@ -417,6 +416,31 @@ export function MeScreen() {
         />
       </Sheet>
 
+      {/* 隐私政策 / 用户协议 */}
+      <Sheet visible={detail === 'privacy' || detail === 'terms'} onClose={() => setDetail('about')} title={detail === 'privacy' ? '隐私政策' : '用户协议'} tall>
+        <Text style={styles.aboutDesc}>
+          {detail === 'privacy'
+            ? `我们重视你和毛孩子的隐私：
+
+· 账号仅需邮箱与密码，密码经加盐哈希存储，任何人（包括我们）无法反推明文
+· 宠物资料、健康档案、看护数据按账号隔离存储，其他用户无法访问
+· 摄像头画面仅在你的设备与你绑定的账号之间传输
+· AI 分析所需的健康数据仅用于生成分析结果，不会用于其他用途
+· 你可以随时删除宠物与账号数据
+
+如有隐私相关问题，请联系 support@petlog.app`
+            : `欢迎使用 PetLog：
+
+· 本应用提供宠物看护、健康记录与 AI 分析辅助功能
+· AI 问诊/分析仅供参考，不能替代执业兽医的诊断与治疗
+· 请勿将本应用用于任何违法或有害动物福利的用途
+· 摄像头、空调等设备的绑定与控制需获得设备所有者授权
+· 服务可能因维护而短暂中断，我们会尽量提前通知
+
+继续使用即表示你已阅读并同意本协议。`}
+        </Text>
+      </Sheet>
+
       {/* 关于 PetLog */}
       <Sheet visible={detail === 'about'} onClose={() => setDetail('settings')} title="关于 PetLog">
         <View style={styles.aboutWrap}>
@@ -430,8 +454,8 @@ export function MeScreen() {
           </Text>
         </View>
         <View style={[styles.listCardFlat, { marginTop: 16 }]}>
-          <SettingItem row={{ id: 'privacy', icon: 'lock', label: '隐私政策' }} last={false} onPress={() => toast('隐私政策')} />
-          <SettingItem row={{ id: 'terms', icon: 'fileText', label: '用户协议' }} last={false} onPress={() => toast('用户协议')} />
+          <SettingItem row={{ id: 'privacy', icon: 'lock', label: '隐私政策' }} last={false} onPress={() => setDetail('privacy')} />
+          <SettingItem row={{ id: 'terms', icon: 'fileText', label: '用户协议' }} last={false} onPress={() => setDetail('terms')} />
           <SettingItem row={{ id: 'ver', icon: 'info', label: '检查更新', value: '已是最新' }} last onPress={() => toast('已是最新版本', 'check')} />
         </View>
       </Sheet>
@@ -805,6 +829,8 @@ const styles = StyleSheet.create({
   },
   aboutName: { fontSize: 20, fontWeight: '800', color: colors.ink },
   aboutVer: { fontSize: 12, color: colors.ink3, marginTop: 2 },
+  soonBadge: { alignSelf: 'flex-start', backgroundColor: '#FFF1EA', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginTop: 12 },
+  soonText: { fontSize: 12, fontWeight: '700', color: '#E8622A' },
   aboutDesc: { fontSize: 13, color: colors.ink2, marginTop: 12, lineHeight: 20, textAlign: 'center' },
   pushHint: { fontSize: 12, color: colors.ink3, marginBottom: 12, lineHeight: 18 },
 
