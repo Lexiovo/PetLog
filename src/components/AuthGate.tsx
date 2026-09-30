@@ -3,7 +3,8 @@
  * 顺序：Auth 水合中 → 轻量加载；欢迎页（有会话一键进入 / 无会话弹登录）→ children。
  * 挂在 AuthProvider 之内、PetProvider 之外（登录后才拉宠物列表，时序正确）。
  */
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../context/AuthContext';
@@ -25,6 +26,20 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   /** 冷启动先过欢迎页才进主界面；中途登出（user 变空）同样回落欢迎页。 */
   const [entered, setEntered] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // 首启隐私确认：同意后本地记住，下次直接欢迎页
+  const [privacyOk, setPrivacyOk] = useState<boolean | null>(null);
+  const [showPolicy, setShowPolicy] = useState<'privacy' | 'terms' | null>(null);
+
+  useEffect(() => {
+    AsyncStorage.getItem('petlog:privacyOk')
+      .then((v) => setPrivacyOk(v === '1'))
+      .catch(() => setPrivacyOk(true)); // 读取失败不阻塞进入
+  }, []);
+
+  function agreePrivacy() {
+    setPrivacyOk(true);
+    AsyncStorage.setItem('petlog:privacyOk', '1').catch(() => undefined);
+  }
 
   if (!ready) {
     return (
@@ -237,4 +252,16 @@ const styles = StyleSheet.create({
   secondaryText: { fontSize: 13, color: colors.ink3, paddingVertical: 4 },
   secondaryStrong: { color: colors.brandDeep, fontWeight: '700' },
   footer: { fontSize: 10, color: colors.ink3, letterSpacing: 1 },
+  policyBox: {
+    backgroundColor: '#fff',
+    borderRadius: radius.lg,
+    padding: 18,
+    marginTop: 28,
+    alignSelf: 'stretch',
+    ...shadow,
+  },
+  policyText: { fontSize: 12, color: colors.ink2, lineHeight: 20 },
+  policyDetail: { fontSize: 11, color: colors.ink3, lineHeight: 19, marginTop: 10 },
+  policyLinks: { flexDirection: 'row', gap: 14, marginTop: 12 },
+  policyLink: { fontSize: 13, color: colors.brandDeep, fontWeight: '700' },
 });

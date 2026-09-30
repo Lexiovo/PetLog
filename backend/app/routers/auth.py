@@ -9,6 +9,9 @@ from .. import auth, models
 from ..config import settings
 from ..db import get_db
 from ..schemas import (
+    ChangePasswordIn,
+    FeedbackIn,
+    FeedbackOut,
     AuthSessionOut,
     LoginIn,
     PushSettingsIn,
@@ -189,3 +192,63 @@ def update_push(
         setattr(user, field, v)
     db.commit()
     return push_out(user)
+
+
+@router.post("/auth/change-password")
+def change_password(
+    body: ChangePasswordIn,
+    req: Request,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """登录后修改密码（校验旧密码）；成功后建议客户端重新登录。"""
+    ratelimit.check_login_attempt(user.email, _client_ip(req))
+    if not auth.verify_password(body.old_password, user.password_hash):
+        ratelimit.record_login_failure(user.email, _client_ip(req))
+        raise HTTPException(400, "旧密码不正确")
+    user.password_hash = auth.hash_password(body.new_password)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/auth/me")
+def delete_me(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """注销账号：删除用户及其全部关联数据（宠物/档案/记录/设备/反馈/用量/分析历史）。"""
+    from ..models import (
+        AiHistoryItem, AiUsage, Alert, CareStatus, Device, Feedback,
+        HealthModule, HealthProfile, HealthRecord, Pet, PetDeviceBinding,
+        PetSootheActive, TimelineEvent, WeightEntry,
+    )
+    pet_ids = [p.id for p in db.query(Pet).filter_by(user_id=user.id).all()]
+    for pid in pet_ids:
+        for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
+                      AiHistoryItem, Alert, TimelineEvent, CareStatus, PetSootheActive):
+            db.query(model).filter_by(pet_id=pid).delete()
+        db.query(PetDeviceBinding).filter_by(pet_id=pid).delete()
+        db.query(Pet).filter_by(id=pid).delete()
+    db.query(Device).filter_by(owner_user_id=user.id).delete()
+    db.query(Feedback).filter_by(user_id=user.id).delete()
+    db.query(AiUsage).filter_by(user_key=user.id).delete()
+    db.delete(user)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/feedback", response_model=FeedbackOut)
+def submit_feedback(
+    body: FeedbackIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """帮助与反馈：提交反馈内容落库。"""
+    fb = models.Feedback(
+        user_id=user.id,
+        content=body.content.strip(),
+        created_at=datetime.now().isoformat(),
+    )
+    db.add(fb)
+    db.commit()
+    return FeedbackOut(ok=True, id=fb.id)

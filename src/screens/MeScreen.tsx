@@ -48,6 +48,12 @@ const FAQ = [
 
 export function MeScreen() {
   const [feedbackText, setFeedbackText] = useState('');
+  // 账号与安全（改密码 / 注销）
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
   const [sendingFeedback, setSendingFeedback] = useState(false);
   const { pets, currentPetId, setCurrentPetId, refresh } = usePet();
   const toast = useToast();
@@ -93,7 +99,7 @@ export function MeScreen() {
   }, [pushSheet]);
 
   // 弹窗态
-  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | 'privacy' | 'terms' | null>(null);
+  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | 'privacy' | 'terms' | 'security' | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -283,6 +289,9 @@ export function MeScreen() {
             >
               <Text style={styles.meLogout}>退出</Text>
             </TouchableOpacity>
+            <TouchableOpacity hitSlop={8} activeOpacity={0.7} onPress={() => setDetail('security')}>
+              <Text style={[styles.meLogout, { color: colors.ink3 }]}>安全</Text>
+            </TouchableOpacity>
           </Card>
         ) : (
           // 未登录：整卡即入口，点按打开邮箱登录
@@ -445,6 +454,68 @@ export function MeScreen() {
           }}
         />
       </Sheet>
+
+      {/* 账号与安全 */}
+      <Sheet visible={detail === 'security'} onClose={() => setDetail(null)} title="账号与安全" tall>
+        <Text style={styles.blockTitle}>修改密码</Text>
+        <Field label="当前密码" value={oldPwd} onChangeText={setOldPwd} placeholder="输入当前密码" secureTextEntry />
+        <View style={{ height: 10 }} />
+        <Field label="新密码" value={newPwd} onChangeText={setNewPwd} placeholder="至少 6 位" secureTextEntry />
+        <PrimaryButton
+          label={changingPwd ? '提交中…' : '修改密码'}
+          style={{ marginTop: 14 }}
+          loading={changingPwd}
+          disabled={!oldPwd || newPwd.length < 6}
+          onPress={async () => {
+            setChangingPwd(true);
+            try {
+              await api.changePassword({ oldPassword: oldPwd, newPassword: newPwd });
+              setOldPwd('');
+              setNewPwd('');
+              setDetail(null);
+              toast('密码已修改，请用新密码重新登录', 'check');
+              await logout();
+            } catch (e) {
+              toast(e instanceof Error ? e.message : '修改失败，请检查当前密码');
+            } finally {
+              setChangingPwd(false);
+            }
+          }}
+        />
+
+        <Text style={[styles.blockTitle, { marginTop: 26 }]}>危险操作</Text>
+        <Text style={styles.aboutDesc}>
+          注销账号将删除你的全部数据：宠物档案、健康记录、设备绑定、反馈——此操作不可恢复。
+        </Text>
+        <GhostButton
+          label="注销账号并删除全部数据"
+          tone="danger"
+          style={{ marginTop: 12 }}
+          onPress={() => setConfirmDelete(true)}
+        />
+      </Sheet>
+
+      {/* 注销二次确认 */}
+      <ConfirmSheet
+        visible={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        loading={deletingAccount}
+        title="注销账号"
+        message="确认删除账号及全部数据？此操作不可恢复。"
+        onConfirm={async () => {
+          setDeletingAccount(true);
+          try {
+            await api.deleteAccount();
+            setConfirmDelete(false);
+            setDetail(null);
+            await logout();
+            toast('账号已注销', 'trash');
+          } catch {
+            toast('注销失败，请稍后重试');
+            setDeletingAccount(false);
+          }
+        }}
+      />
 
       {/* 隐私政策 / 用户协议 */}
       <Sheet visible={detail === 'privacy' || detail === 'terms'} onClose={() => setDetail('about')} title={detail === 'privacy' ? '隐私政策' : '用户协议'} tall>
@@ -686,7 +757,7 @@ export function MeScreen() {
           setManageOpen(true); // 取消删除后回到管理列表
         }}
         onConfirm={onDeletePet}
-        loading={deleting}
+        loading={deletingAccount}
         title="删除宠物"
         message={confirmDel ? `删除「${confirmDel.name}」的全部档案与记录？此操作不可撤销。` : undefined}
       />
