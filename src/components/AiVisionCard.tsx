@@ -7,6 +7,7 @@
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
 import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { isRemote } from '../api/client';
 import { api } from '../mock/api';
 import { AiVisionResult } from '../mock/types';
 import { colors, radius } from '../theme';
@@ -149,6 +150,7 @@ export function AiVisionBody({
           ) : null}
           {result.detail ? <Text style={styles.detail}>{result.detail}</Text> : null}
           {result.advice ? <Text style={styles.advice}>{result.advice}</Text> : null}
+          <Text style={styles.srcLine}>{isRemote() ? '由 MiMo 多模态识别' : '本地演示数据（未接 AI 服务）'}</Text>
           {result.mode === 'poop' && result.score != null && onRecordPoop ? (
             <PrimaryButton
               label="一键记录到排便档案"
@@ -166,6 +168,7 @@ export function AiVisionBody({
 }
 
 const styles = StyleSheet.create({
+  srcLine: { fontSize: 9, color: colors.ink3, marginTop: 6, fontStyle: 'italic' },
   hint: { fontSize: 11, color: colors.ink3, lineHeight: 17, marginBottom: 10 },
   drop: {
     borderWidth: 1.5,
