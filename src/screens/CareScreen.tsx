@@ -154,7 +154,7 @@ export function CareScreen() {
   function onTalk() {
     setTalking((t) => {
       const next = !t;
-      toast(next ? '对讲已开启' : '对讲已结束', 'mic');
+      toast(next ? '对讲已开启（音频链路即将上线）' : '对讲已关闭', 'mic');
       return next;
     });
   }
