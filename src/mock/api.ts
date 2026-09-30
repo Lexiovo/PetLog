@@ -403,6 +403,25 @@ export const api = {
     };
   },
 
+  /** 登录后修改密码（校验旧密码）；成功后建议重新登录。 */
+  async changePassword(input: { oldPassword: string; newPassword: string }): Promise<{ ok: true }> {
+    if (isRemote()) {
+      return httpJson('/api/auth/change-password', 'POST', {
+        oldPassword: input.oldPassword,
+        newPassword: input.newPassword,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true };
+  },
+
+  /** 注销账号：删除账号及全部关联数据（服务端级联）。 */
+  async deleteAccount(): Promise<{ ok: true }> {
+    if (isRemote()) return httpJson('/api/auth/me', 'DELETE');
+    await clearAuth(false);
+    return { ok: true };
+  },
+
   async logout(): Promise<{ ok: true }> {
     if (isRemote()) {
       try {

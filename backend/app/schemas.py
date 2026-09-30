@@ -343,3 +343,18 @@ class PushSettingsIn(CamelModel):
 class AuthSessionOut(CamelModel):
     token: str
     user: UserOut
+
+
+# ---------------------------------------------------------------- 账号安全与反馈
+class ChangePasswordIn(CamelModel):
+    old_password: str = Field(min_length=1, alias="oldPassword")
+    new_password: str = Field(min_length=6, alias="newPassword")
+
+
+class FeedbackIn(CamelModel):
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class FeedbackOut(CamelModel):
+    ok: bool = True
+    id: str
