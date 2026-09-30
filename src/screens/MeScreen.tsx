@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Card, SectionTitle, Skeleton, Toggle } from '../components/ui';
 import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
@@ -47,6 +47,8 @@ const FAQ = [
 ];
 
 export function MeScreen() {
+  const [feedbackText, setFeedbackText] = useState('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
   const { pets, currentPetId, setCurrentPetId, refresh } = usePet();
   const toast = useToast();
   const { user, ready, logout, updateUser } = useAuth();
@@ -400,18 +402,46 @@ export function MeScreen() {
           </View>
           <Text style={styles.contactText}>App 内意见反馈</Text>
         </View>
-        <View style={styles.contactRow}>
+        <TouchableOpacity
+          style={styles.contactRow}
+          activeOpacity={0.7}
+          onPress={() =>
+            void Linking.openURL('mailto:support@petlog.app?subject=PetLog 反馈').catch(() =>
+              toast('请用邮件客户端联系 support@petlog.app'),
+            )
+          }
+        >
           <View style={styles.contactIcon}>
             <Icon name="mail" size={17} color={colors.brandDeep} strokeWidth={1.9} />
           </View>
-          <Text style={styles.contactText}>support@petlog.app</Text>
-        </View>
+          <Text style={[styles.contactText, { color: colors.brandDeep, fontWeight: '700' }]}>
+            support@petlog.app ›
+          </Text>
+        </TouchableOpacity>
+        <Field
+          label="反馈内容"
+          value={feedbackText}
+          onChangeText={setFeedbackText}
+          placeholder="描述问题或建议，我们会认真看每一条"
+          multiline
+        />
         <PrimaryButton
-          label="提交反馈"
+          label={sendingFeedback ? '提交中…' : '提交反馈'}
           style={{ marginTop: 16 }}
-          onPress={() => {
-            setDetail(null);
-            toast('反馈已提交，感谢支持', 'check');
+          loading={sendingFeedback}
+          disabled={!feedbackText.trim()}
+          onPress={async () => {
+            setSendingFeedback(true);
+            try {
+              await api.submitFeedback(feedbackText.trim());
+              setFeedbackText('');
+              setDetail(null);
+              toast('反馈已提交，感谢支持 🐾', 'check');
+            } catch {
+              toast('提交失败，请稍后重试');
+            } finally {
+              setSendingFeedback(false);
+            }
           }}
         />
       </Sheet>
@@ -456,7 +486,7 @@ export function MeScreen() {
         <View style={[styles.listCardFlat, { marginTop: 16 }]}>
           <SettingItem row={{ id: 'privacy', icon: 'lock', label: '隐私政策' }} last={false} onPress={() => setDetail('privacy')} />
           <SettingItem row={{ id: 'terms', icon: 'fileText', label: '用户协议' }} last={false} onPress={() => setDetail('terms')} />
-          <SettingItem row={{ id: 'ver', icon: 'info', label: '检查更新', value: '已是最新' }} last onPress={() => toast('已是最新版本', 'check')} />
+          <SettingItem row={{ id: 'ver', icon: 'info', label: '版本', value: 'v0.1' }} last onPress={() => toast('当前版本 v0.1')} />
         </View>
       </Sheet>
 

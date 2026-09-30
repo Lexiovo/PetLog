@@ -250,6 +250,13 @@ export const api = {
   },
 
   // ---------------------------------------------------------------- App 消息推送偏好
+  /** 提交反馈（remote 落库 feedbacks 表；mock 本地模拟）。 */
+  async submitFeedback(content: string): Promise<{ ok: true; id: string }> {
+    if (isRemote()) return httpJson('/api/feedback', 'POST', { content });
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true, id: 'mock' };
+  },
+
   async getPushSettings(): Promise<PushSettings> {
     if (isRemote()) return http<PushSettings>('/api/settings/push');
     return read<PushSettings>(() => store.state.push ?? db.pushSettings);

@@ -72,6 +72,17 @@ class PetDeviceBinding(Base):
     device_id: Mapped[str] = mapped_column(String(40), ForeignKey("devices.id"), index=True)
 
 
+class Feedback(Base):
+    """用户反馈（帮助与反馈提交落库）。"""
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("fb"))
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    content: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
 class AiUsage(Base):
     """AI 功能每日用量（按用户/日期/功能 计数，用于配额限流）。user_key 未登录时为 'anon'。"""
 

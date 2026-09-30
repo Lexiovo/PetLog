@@ -3,6 +3,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { isRemote } from '../api/client';
 import { api } from '../mock/api';
 import { AiAlertExplanation, Alert } from '../mock/types';
 import { colors, radius } from '../theme';
@@ -87,6 +88,7 @@ export function AiAlertExplainSheet({
           <Text style={styles.rowText}>{result.cause}</Text>
           <Text style={styles.rowTitle}>建议处理</Text>
           <Text style={styles.rowText}>{result.action}</Text>
+          <Text style={styles.srcLine}>{isRemote() ? '由 MiMo 分析' : '本地演示分析（未接 AI 服务）'}</Text>
           <Text style={styles.warn}>AI 分析仅供参考，异常持续请咨询执业兽医</Text>
         </View>
       ) : null}
@@ -97,6 +99,7 @@ export function AiAlertExplainSheet({
 }
 
 const styles = StyleSheet.create({
+  srcLine: { fontSize: 9, color: colors.ink3, marginTop: 6, fontStyle: 'italic' },
   alertBox: {
     backgroundColor: colors.bg,
     borderRadius: radius.md,

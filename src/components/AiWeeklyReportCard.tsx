@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { isRemote } from '../api/client';
 import { AiWeeklyReport } from '../mock/types';
 import { colors, radius } from '../theme';
 import { PrimaryButton } from './Form';
@@ -31,6 +32,7 @@ export function AiWeeklyReportView({ report }: { report: AiWeeklyReport }) {
         <Stars count={report.stars} />
       </View>
       <Text style={styles.body}>{report.body}</Text>
+      <Text style={styles.srcLine}>{isRemote() ? '由 MiMo 生成' : '本地演示文案（未接 AI 服务）'}</Text>
       {report.highlights.length > 0 ? (
         <View style={styles.hlList}>
           {report.highlights.map((h, i) => (
@@ -57,6 +59,7 @@ export function AiWeeklyReportView({ report }: { report: AiWeeklyReport }) {
 }
 
 const styles = StyleSheet.create({
+  srcLine: { fontSize: 9, color: colors.ink3, marginTop: 6, fontStyle: 'italic' },
   report: {
     backgroundColor: colors.brandSoft,
     borderRadius: radius.md,

@@ -5,6 +5,7 @@
  */
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { isRemote } from '../api/client';
 import { api } from '../mock/api';
 import { AiConsultResult } from '../mock/types';
 import { colors, radius } from '../theme';
@@ -100,6 +101,7 @@ export function AiConsultBody({ petId }: { petId: string | null }) {
             </View>
           ) : null}
           <Text style={styles.warning}>{result.warning}</Text>
+          <Text style={styles.srcLine}>{isRemote() ? '由 MiMo 大模型分析' : '本地演示规则（未接 AI 服务）'}</Text>
         </View>
       ) : null}
     </View>
@@ -107,6 +109,7 @@ export function AiConsultBody({ petId }: { petId: string | null }) {
 }
 
 const styles = StyleSheet.create({
+  srcLine: { fontSize: 9, color: colors.ink3, marginTop: 6, fontStyle: 'italic' },
   error: { color: colors.danger, fontSize: 12, marginTop: 8 },
   result: {
     marginTop: 12,

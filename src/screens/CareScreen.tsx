@@ -106,7 +106,7 @@ export function CareScreen() {
     await api.triggerSoothe(currentPetId, id);
     setBusyId(null);
     refresh();
-    toast('已开始安抚', 'sparkles');
+    toast('已选择安抚方式（音频播放即将上线）', 'sparkles');
   }
 
   async function onToggleAc() {
@@ -219,10 +219,16 @@ export function CareScreen() {
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          <View style={styles.liveBadge}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveBadgeText}>LIVE</Text>
-          </View>
+          {frameUrl ? (
+            <View style={styles.liveBadge}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveBadgeText}>LIVE</Text>
+            </View>
+          ) : (
+            <View style={styles.liveBadge}>
+              <Text style={styles.liveBadgeText}>未连接</Text>
+            </View>
+          )}
           {frameUrl ? (
             <Image
               source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
