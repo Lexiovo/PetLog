@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import HlsPlayer from '../components/HlsPlayer';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
@@ -16,6 +17,7 @@ import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
 import { usePet } from '../context/PetContext';
+import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
@@ -55,25 +57,22 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 
 export function CareScreen() {
   const { currentPetId, dataVersion, refresh } = usePet();
+  const { ready } = useAuth();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
   const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
-  const env = useAsync(() => api.getEnvironment(), [dataVersion]);
+  // ready 后才请求：避免 token 未恢复时 401，导致环境/设备数据加载失败
+  const env = useAsync(() => api.getEnvironment(), [dataVersion], ready);
   const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
-  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
-  const devices = useAsync(() => api.getDevices(), [dataVersion]);
+  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存「流名」）
+  const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
-  const frameUrl = cameraDevice?.providerDeviceId;
-
-  // 实时帧轮询：go2rtc 持续出 MJPEG，前端定时刷新取最新帧。
-  const [frameNonce, setFrameNonce] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
-    return () => clearInterval(t);
-  }, []);
+  const streamName = cameraDevice?.providerDeviceId ?? null;
+  // HLS 视频流地址（经后端 /live 代理转发 SRS，解决浏览器跨域 CORS）
+  const hlsUrl = streamName ? `http://localhost:8000/live/${streamName}.m3u8` : null;
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
@@ -192,12 +191,8 @@ export function CareScreen() {
             <View style={styles.liveDot} />
             <Text style={styles.liveBadgeText}>LIVE</Text>
           </View>
-          {frameUrl ? (
-            <Image
-              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
-              style={styles.liveImg}
-              resizeMode="cover"
-            />
+          {hlsUrl ? (
+            <HlsPlayer src={hlsUrl} style={styles.liveImg} />
           ) : (
             <View style={styles.liveCenter}>
               <Text style={styles.liveEm}>{talking ? '🎙️' : '🎥'}</Text>

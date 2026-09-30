@@ -373,10 +373,10 @@ export function MeScreen() {
           <>
             <Field label="名称" value={camName} onChangeText={setCamName} placeholder="如 客厅摄像头" />
             <Field
-              label="播放地址"
+              label="流名"
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder="http://IP:1984/api/frame.jpeg?src=流名"
+              placeholder="如 test（推流命令里的流名，需一致）"
               autoFocus
             />
             <SheetActions>
