@@ -13,11 +13,11 @@ import { useToast } from './Toast';
 export type AcMode = 'cool' | 'heat' | 'auto' | 'dry' | 'fan';
 
 const MODE_OPTS: { value: AcMode; label: string }[] = [
-  { value: 'cool', label: '❄️ 制冷' },
-  { value: 'heat', label: '🔥 制热' },
-  { value: 'auto', label: '🌀 自动' },
-  { value: 'dry', label: '💧 除湿' },
-  { value: 'fan', label: '🍃 送风' },
+  { value: 'cool', label: '制冷' },
+  { value: 'heat', label: '制热' },
+  { value: 'auto', label: '自动' },
+  { value: 'dry', label: '除湿' },
+  { value: 'fan', label: '送风' },
 ];
 
 export function AcSettingSheet({

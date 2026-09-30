@@ -3,12 +3,16 @@ from sqlalchemy.orm import Session
 
 from .. import models
 from ..schemas import (
+    AiHistoryItemOut,
     HealthInsightOut,
     HealthModuleOut,
     HealthProfileOut,
     HealthRecordOut,
     WeightEntryOut,
 )
+
+# AI 分析历史最多保留的条数（最新在前）。
+AI_HISTORY_LIMIT = 20
 
 
 def record_out(r: models.HealthRecord) -> HealthRecordOut:
@@ -73,6 +77,13 @@ def build_profile(db: Session, pet_id: str) -> HealthProfileOut | None:
         .order_by(models.WeightEntry.date)
         .all()
     )
+    history = (
+        db.query(models.AiHistoryItem)
+        .filter(models.AiHistoryItem.pet_id == pet_id)
+        .order_by(models.AiHistoryItem.generated_at.desc())
+        .limit(AI_HISTORY_LIMIT)
+        .all()
+    )
 
     insight = (
         HealthInsightOut(
@@ -90,6 +101,10 @@ def build_profile(db: Session, pet_id: str) -> HealthProfileOut | None:
     return HealthProfileOut(
         petId=pet_id,
         insight=insight,
+        history=[
+            AiHistoryItemOut(id=h.id, kind=h.kind, generatedAt=h.generated_at, payload=h.payload)
+            for h in history
+        ],
         weightLog=[WeightEntryOut(date=w.date, kg=w.kg) for w in weights],
         modules=[
             HealthModuleOut(
@@ -103,6 +118,18 @@ def build_profile(db: Session, pet_id: str) -> HealthProfileOut | None:
         ],
         records=[record_out(r) for r in records],
     )
+
+
+def trim_history(db: Session, pet_id: str, limit: int = AI_HISTORY_LIMIT) -> None:
+    """AI 分析历史裁到最近 limit 条（写入后调用，避免无限增长）。"""
+    rows = (
+        db.query(models.AiHistoryItem)
+        .filter(models.AiHistoryItem.pet_id == pet_id)
+        .order_by(models.AiHistoryItem.generated_at.desc())
+        .all()
+    )
+    for stale in rows[limit:]:
+        db.delete(stale)
 
 
 def sync_pet_weight(db: Session, pet_id: str) -> None:

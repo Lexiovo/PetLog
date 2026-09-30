@@ -49,7 +49,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
       {toast ? (
         <View pointerEvents="none" style={styles.wrap}>
           <Animated.View style={[styles.toast, { opacity, transform: [{ translateY }] }]}>
-            {toast.icon ? <Icon name={toast.icon} size={16} color="#fff" strokeWidth={2.4} /> : null}
+            {toast.icon ? <Icon name={toast.icon} size={16} color="#FFFFFF" strokeWidth={2.4} /> : null}
             <Text style={styles.text}>{toast.message}</Text>
           </Animated.View>
         </View>
@@ -77,12 +77,12 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: 'rgba(31,36,48,.94)',
+    backgroundColor: 'rgba(45,40,34,.94)',
     paddingHorizontal: 16,
     paddingVertical: 11,
     borderRadius: radius.pill,
     maxWidth: '86%',
     ...shadowLg,
   },
-  text: { color: '#fff', fontSize: 14, fontWeight: '600' },
+  text: { color: '#FFFFFF', fontSize: 14, fontWeight: '600' },
 });

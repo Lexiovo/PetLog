@@ -1,45 +1,57 @@
 /**
- * 通用 UI 元件，对应原型的 .card / .sec-title / .prio / .chip 等。
+ * 通用 UI 元素：米白卡片 / 编辑风章节标题 / 胶囊标签 / 骨架块。
+ * 色板只有米白 + 白 + 陶土红（见 theme.ts）。
  */
 import React from 'react';
 import { StyleProp, StyleSheet, Text, TouchableOpacity, View, ViewStyle } from 'react-native';
 import { colors, radius, shadow } from '../theme';
+import { Squiggle } from './Deco';
 
 export function Card({
   children,
   style,
+  tone = 'paper',
 }: {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
+  /** paper=白卡片 / sand=米白底 / peach=陶土淡底 */
+  tone?: 'paper' | 'sand' | 'peach';
 }) {
-  return <View style={[styles.card, style]}>{children}</View>;
+  return <View style={[styles.card, TONES[tone], style]}>{children}</View>;
 }
+
+const TONES: Record<string, ViewStyle> = {
+  paper: { backgroundColor: colors.card },
+  sand: { backgroundColor: colors.neutralSoft },
+  peach: { backgroundColor: colors.brandTint },
+};
 
 export function SectionTitle({
   title,
-  priority,
-  code,
   more,
   onMore,
+  doodle,
   style,
 }: {
   title: string;
-  priority?: 'P0' | 'P1';
-  code?: string; // 如 "6.1"
   more?: string;
   onMore?: () => void; // 点击右侧「更多」链接
+  /** 标题旁的手绘波浪短线（参考图里章节标题旁那道笔触）。 */
+  doodle?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
     <View style={[styles.secTitle, style]}>
       <View style={styles.secTitleLeft}>
         <Text style={styles.secTitleText}>{title}</Text>
-        {priority ? <PriorityBadge priority={priority} code={code} /> : null}
+        {doodle ? (
+          <Squiggle width={38} height={7} variant="wave" color={colors.ink3} strokeWidth={1.6} />
+        ) : null}
       </View>
       {more ? (
         onMore ? (
           <TouchableOpacity onPress={onMore} activeOpacity={0.6} hitSlop={8}>
-            <Text style={[styles.more, styles.moreLink]}>{more}</Text>
+            <Text style={[styles.more, styles.moreLink]}>{more} ›</Text>
           </TouchableOpacity>
         ) : (
           <Text style={styles.more}>{more}</Text>
@@ -49,45 +61,50 @@ export function SectionTitle({
   );
 }
 
-export function PriorityBadge({
-  priority,
-  code,
+export function Chip({ label, tone = 'sand' }: { label: string; tone?: 'sand' | 'peach' | 'plain' }) {
+  return (
+    <View style={[styles.chip, CHIP_TONES[tone]]}>
+      <Text style={[styles.chipText, tone === 'peach' && { color: colors.brandDeep }]}>{label}</Text>
+    </View>
+  );
+}
+
+/** 小开关：与看护页设备开关同款视觉，供设置行内联使用。 */
+export function Toggle({
+  value,
+  onChange,
 }: {
-  priority: 'P0' | 'P1';
-  code?: string;
+  value: boolean;
+  onChange: (v: boolean) => void;
 }) {
-  const isP0 = priority === 'P0';
   return (
-    <View style={[styles.prio, isP0 ? styles.prioP0 : styles.prioP1]}>
-      <Text style={[styles.prioText, isP0 ? styles.prioTextP0 : styles.prioTextP1]}>
-        {priority}
-        {code ? ` ${code}` : ''}
-      </Text>
-    </View>
+    <TouchableOpacity activeOpacity={0.8} onPress={() => onChange(!value)} hitSlop={8}>
+      <View style={[styles.toggle, value ? styles.toggleOn : styles.toggleOff]}>
+        <View style={[styles.knob, value ? styles.knobOn : styles.knobOff]} />
+      </View>
+    </TouchableOpacity>
   );
 }
 
-export function Chip({ label }: { label: string }) {
-  return (
-    <View style={styles.chip}>
-      <Text style={styles.chipText}>{label}</Text>
-    </View>
-  );
-}
+const CHIP_TONES: Record<string, ViewStyle> = {
+  sand: { backgroundColor: colors.neutralSoft },
+  peach: { backgroundColor: colors.brandSoft },
+  plain: { backgroundColor: 'transparent', borderWidth: 1, borderColor: colors.line },
+};
 
-/** 骨架块：加载中占位，对应原型的 .ph 渐变条。 */
+/** 骨架块：加载中占位。 */
 export function Skeleton({ height = 16, style }: { height?: number; style?: StyleProp<ViewStyle> }) {
   return <View style={[styles.skeleton, { height }, style]} />;
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
     borderRadius: radius.lg,
     padding: 16,
-    marginBottom: 14,
+    marginBottom: 12,
     ...shadow,
   },
+  // 章节标题贴着上一块内容，把「模块顶部空缺」收窄
   secTitle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -96,22 +113,27 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     marginHorizontal: 2,
   },
-  secTitleLeft: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  secTitleText: { fontSize: 15, fontWeight: '700', color: colors.ink },
-  more: { fontSize: 12, color: colors.ink3 },
-  moreLink: { color: colors.brandDeep, fontWeight: '600' },
-  prio: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 },
-  prioP0: { backgroundColor: colors.brandSoft },
-  prioP1: { backgroundColor: colors.neutralSoft },
-  prioText: { fontSize: 10, fontWeight: '700' },
-  prioTextP0: { color: colors.brandDeep },
-  prioTextP1: { color: colors.ink2 },
+  secTitleLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 1 },
+  secTitleText: { fontSize: 18, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
+  more: { fontSize: 13, color: colors.ink3 },
+  moreLink: { color: colors.brandDeep, fontWeight: '700' },
   chip: {
-    backgroundColor: colors.bg,
     borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
   },
-  chipText: { fontSize: 11, fontWeight: '600', color: colors.ink2 },
-  skeleton: { backgroundColor: '#F0F1F4', borderRadius: 10 },
+  chipText: { fontSize: 11, fontWeight: '700', color: colors.ink2 },
+  toggle: {
+    width: 42,
+    height: 24,
+    borderRadius: 12,
+    justifyContent: 'center',
+    paddingHorizontal: 2,
+  },
+  toggleOn: { backgroundColor: colors.brand },
+  toggleOff: { backgroundColor: colors.ink3 },
+  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.card },
+  knobOn: { alignSelf: 'flex-end' },
+  knobOff: { alignSelf: 'flex-start' },
+  skeleton: { backgroundColor: colors.neutralSoft, borderRadius: 10 },
 });

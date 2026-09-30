@@ -3,7 +3,12 @@
  * 只依赖 api（addPet / updatePet），不碰 store。
  */
 import React, { useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Pet } from '../mock/types';
+import { colors, radius } from '../theme';
+import { Avatar, isImageSource, pickAvatarImage } from './Avatar';
+import { Icon } from './Icon';
+import { useToast } from './Toast';
 import { Field, PrimaryButton, Segmented, SheetActions, Stepper, GhostButton } from './Form';
 import { Sheet } from './Sheet';
 
@@ -18,7 +23,7 @@ const EMPTY: Draft = {
   sex: 'male',
   ageYears: 1,
   weightKg: 4,
-  avatar: '🐱',
+  avatar: 'paw',
 };
 
 const NEUTERED_OPTS: { value: NeuteredChoice; label: string }[] = [
@@ -46,6 +51,8 @@ export function PetForm({
 }) {
   const [draft, setDraft] = useState<Draft>(EMPTY);
   const [seededId, setSeededId] = useState<string | 'new' | null>(null);
+  const [picking, setPicking] = useState(false);
+  const toast = useToast();
 
   // 每次打开 / 切换目标时，用当前 pet 初始化一次（visible 期间不覆盖用户输入）。
   const targetId = pet?.id ?? 'new';
@@ -57,8 +64,52 @@ export function PetForm({
 
   const valid = draft.name.trim().length > 0 && draft.breed.trim().length > 0;
 
+  /** 相册选一张设为宠物头像（存进 avatar 字段，与图标名同槽位）。 */
+  async function onPickAvatar() {
+    if (picking) return;
+    setPicking(true);
+    try {
+      const uri = await pickAvatarImage();
+      if (uri) {
+        setDraft((d) => ({ ...d, avatar: uri }));
+        toast('头像已更新', 'check');
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '选图失败，请重试');
+    } finally {
+      setPicking(false);
+    }
+  }
+
   return (
     <Sheet visible={visible} onClose={onClose} title={pet ? '编辑资料' : '添加宠物'}>
+      {/* 头像：点一下换图；上传过的可一键恢复默认线性图标 */}
+      <Text style={styles.avaLabel}>头像</Text>
+      <View style={styles.avaRow}>
+        <Avatar value={draft.avatar} size={68} rounded={radius.lg} />
+        <View style={styles.avaBtns}>
+          <TouchableOpacity
+            style={[styles.avaBtn, styles.avaBtnPrimary, picking && { opacity: 0.6 }]}
+            activeOpacity={0.75}
+            disabled={picking}
+            onPress={onPickAvatar}
+          >
+            <Icon name="image" size={15} color="#FFFFFF" strokeWidth={1.9} />
+            <Text style={styles.avaBtnText}>{picking ? '选图中…' : '上传图片'}</Text>
+          </TouchableOpacity>
+          {isImageSource(draft.avatar) ? (
+            <TouchableOpacity
+              style={styles.avaBtn}
+              activeOpacity={0.75}
+              onPress={() => setDraft((d) => ({ ...d, avatar: 'paw' }))}
+            >
+              <Icon name="x" size={14} color={colors.brandDeep} strokeWidth={2} />
+              <Text style={styles.avaBtnGhostText}>恢复默认</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      </View>
+
       <Field
         label="名字"
         value={draft.name}
@@ -73,14 +124,7 @@ export function PetForm({
           { value: 'cat', label: '猫' },
           { value: 'dog', label: '狗' },
         ]}
-        onChange={(v) =>
-          setDraft((d) => ({
-            ...d,
-            species: v,
-            // 头像未单独编辑：跟随种类给个合理默认（自定义 emoji 时不覆盖）
-            avatar: d.avatar === '🐱' || d.avatar === '🐶' ? (v === 'cat' ? '🐱' : '🐶') : d.avatar,
-          }))
-        }
+        onChange={(v) => setDraft((d) => ({ ...d, species: v }))}
       />
       <Field
         label="品种"
@@ -92,8 +136,8 @@ export function PetForm({
         label="性别"
         value={draft.sex}
         options={[
-          { value: 'male', label: '公 ♂' },
-          { value: 'female', label: '母 ♀' },
+          { value: 'male', label: '公' },
+          { value: 'female', label: '母' },
         ]}
         onChange={(v) => setDraft((d) => ({ ...d, sex: v }))}
       />
@@ -137,3 +181,23 @@ export function PetForm({
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({
+  avaLabel: { fontSize: 13, fontWeight: '700', color: colors.ink2, marginBottom: 8 },
+  avaRow: { flexDirection: 'row', alignItems: 'center', gap: 14, marginBottom: 16 },
+  avaBtns: { flex: 1, gap: 8 },
+  avaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    height: 36,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.card,
+  },
+  avaBtnPrimary: { backgroundColor: colors.brand, borderColor: colors.brand },
+  avaBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  avaBtnGhostText: { fontSize: 12, fontWeight: '700', color: colors.brandDeep },
+});

@@ -8,10 +8,10 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppState, Platform } from 'react-native';
-import { migrateV2ToV3, migrateV3ToV4 } from './migrate';
+import { migrateV2ToV3, migrateV3ToV4, migrateV4ToV5 } from './migrate';
 
 const KEY = 'petlog:store';
-export const SCHEMA_VERSION = 4; // v4: 去掉创作模块 / 通知中心改为可写收件箱
+export const SCHEMA_VERSION = 5; // v5: AI 分析历史 history（健康分析 / 周报统一快照）
 
 interface Envelope<T> {
   v: number;
@@ -27,11 +27,14 @@ export async function load<T>(): Promise<{ data: T; migrated: boolean } | null> 
     const env = JSON.parse(raw) as Envelope<Record<string, unknown>>;
     if (!env) return null;
     if (env.v === SCHEMA_VERSION) return { data: env.data as T, migrated: false };
-    // 迁移链：v2 → v3 → v4 逐级升级
+    // 迁移链：v2 → v3 → v4 → v5 逐级升级
     if (env.v === 2) {
-      return { data: migrateV3ToV4(migrateV2ToV3(env.data)) as T, migrated: true };
+      return { data: migrateV4ToV5(migrateV3ToV4(migrateV2ToV3(env.data))) as T, migrated: true };
     }
-    if (env.v === 3) return { data: migrateV3ToV4(env.data) as T, migrated: true };
+    if (env.v === 3) {
+      return { data: migrateV4ToV5(migrateV3ToV4(env.data)) as T, migrated: true };
+    }
+    if (env.v === 4) return { data: migrateV4ToV5(env.data) as T, migrated: true };
     return null;
   } catch {
     return null;

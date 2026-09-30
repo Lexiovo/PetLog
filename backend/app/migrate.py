@@ -58,3 +58,30 @@ def migrate_schema(engine: Engine) -> None:
                 conn.execute(
                     text("ALTER TABLE environment ADD COLUMN purifier_on BOOLEAN DEFAULT 0")
                 )
+
+    # timeline_events 表加 source 列（ai=行为识别自动记录 / manual=手动补记）
+    if "timeline_events" in insp.get_table_names():
+        tl_cols = {c["name"] for c in insp.get_columns("timeline_events")}
+        if "source" not in tl_cols:
+            logger.info("migrating timeline_events: add source column")
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE timeline_events ADD COLUMN source VARCHAR(10) DEFAULT 'ai'")
+                )
+                # 旧数据一律按自动记录回填（当时只有 AI 识别写入）
+                conn.execute(text("UPDATE timeline_events SET source = 'ai' WHERE source IS NULL"))
+
+    # users 表加推送偏好列（总开关 + 免打扰时段 24 小时制 HH:mm）
+    if "users" in insp.get_table_names():
+        user_cols = {c["name"] for c in insp.get_columns("users")}
+        push_cols = {
+            "push_enabled": "BOOLEAN DEFAULT 1",
+            "dnd_start": "VARCHAR(5) DEFAULT '23:00'",
+            "dnd_end": "VARCHAR(5) DEFAULT '07:00'",
+        }
+        missing = {k: v for k, v in push_cols.items() if k not in user_cols}
+        if missing:
+            logger.info("migrating users: add push columns %s", list(missing))
+            with engine.begin() as conn:
+                for col, ddl in missing.items():
+                    conn.execute(text(f"ALTER TABLE users ADD COLUMN {col} {ddl}"))

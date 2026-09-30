@@ -107,9 +107,19 @@ class HealthInsightOut(CamelModel):
     source: str
 
 
+class AiHistoryItemOut(CamelModel):
+    """AI 分析历史条目；payload 为 camelCase 透传（HealthInsight / AiWeeklyReport）。"""
+
+    id: str
+    kind: Literal["insight", "weeklyReport"]
+    generated_at: str = Field(alias="generatedAt")
+    payload: dict
+
+
 class HealthProfileOut(CamelModel):
     pet_id: str = Field(alias="petId")
     insight: Optional[HealthInsightOut] = None
+    history: list[AiHistoryItemOut] = []
     weight_log: list[WeightEntryOut] = Field(alias="weightLog")
     modules: list[HealthModuleOut]
     records: list[HealthRecordOut]
@@ -138,6 +148,8 @@ class TimelineEventIn(CamelModel):
     type: Literal["rest", "play", "eat", "drink", "toilet", "active"]
     icon: str
     act: str
+    # ai=行为识别自动记录；manual=手动补记。缺省 ai，兼容旧客户端。
+    source: Literal["ai", "manual"] = "ai"
 
 
 class TimelineEventOut(TimelineEventIn):
@@ -219,7 +231,8 @@ class ConsultOut(CamelModel):
 
 
 class VisionIn(CamelModel):
-    mode: Literal["poop", "food", "body"] = "poop"
+    # 可选：不传 = 由模型先判别类别再评估（前端只传图片）；传了 = 单任务评估（兼容旧调用）
+    mode: Optional[Literal["poop", "food", "body"]] = None
     image_url: str = Field(alias="imageUrl")  # http(s) 或 data URI base64
 
 
@@ -304,6 +317,27 @@ class UserOut(CamelModel):
     email: str
     name: str
     avatar: str
+
+
+class UserUpdateIn(CamelModel):
+    """改当前账号资料。目前前端只用到 avatar（图片 URI / 图标名）与 name。"""
+
+    name: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class PushSettingsOut(CamelModel):
+    """App 消息推送偏好。dnd_start/dnd_end 为 24 小时制 HH:mm，跨零点合法（23:00→07:00）。"""
+
+    enabled: bool = True
+    dnd_start: str = Field("23:00", alias="dndStart")
+    dnd_end: str = Field("07:00", alias="dndEnd")
+
+
+class PushSettingsIn(CamelModel):
+    enabled: Optional[bool] = None
+    dnd_start: Optional[str] = Field(None, alias="dndStart")
+    dnd_end: Optional[str] = Field(None, alias="dndEnd")
 
 
 class AuthSessionOut(CamelModel):

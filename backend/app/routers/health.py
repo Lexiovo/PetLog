@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from .. import auth, models
 from ..services import quota
-from ..models import HealthModule, HealthProfile, HealthRecord, Pet, WeightEntry, uid
+from ..models import AiHistoryItem, HealthModule, HealthProfile, HealthRecord, Pet, WeightEntry, uid
 from ..schemas import (
     HealthInsightOut,
     HealthModuleIn,
@@ -22,7 +22,7 @@ from ..schemas import (
     WeightEntryIn,
     WeightEntryOut,
 )
-from ..services.health_calc import build_profile, record_out, sync_pet_weight
+from ..services.health_calc import build_profile, record_out, sync_pet_weight, trim_history
 from ..services.insight import InsightInput, generate_insight
 from ..services.ownership import get_owned_pet
 
@@ -308,6 +308,16 @@ def refresh_insight(
     )
     insight = generate_insight(inp)
     profile.insight = insight
+    # 分析历史留痕（最新在前，裁到 20 条），供「历史分析 / 两条对比」使用
+    db.add(
+        AiHistoryItem(
+            pet_id=pet_id,
+            kind="insight",
+            payload=insight,
+            generated_at=insight["generatedAt"],
+        )
+    )
+    trim_history(db, pet_id)
     quota.record_usage(db, user_key, "insight")
     db.commit()
     return _insight_out(profile)
