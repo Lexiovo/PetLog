@@ -14,6 +14,8 @@ interface AuthContextValue {
   sendEmailCode: (input: SendCodeInput) => Promise<{ ok: true; ttlSeconds: number }>;
   /** 邮箱验证码重置密码，成功后直接登录。 */
   resetPassword: (input: ResetPasswordInput) => Promise<void>;
+  /** 更新当前账号资料（头像 / 昵称）。 */
+  updateUser: (patch: { name?: string; avatar?: string }) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -57,14 +59,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(s.user);
   }, []);
 
+  const updateUser = useCallback(async (patch: { name?: string; avatar?: string }) => {
+    const u = await api.updateUser(patch);
+    setUser(u);
+  }, []);
+
   const logout = useCallback(async () => {
     await api.logout();
     setUser(null);
   }, []);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, ready, login, register, sendEmailCode, resetPassword, logout }),
-    [user, ready, login, register, sendEmailCode, resetPassword, logout],
+    () => ({ user, ready, login, register, sendEmailCode, resetPassword, updateUser, logout }),
+    [user, ready, login, register, sendEmailCode, resetPassword, updateUser, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

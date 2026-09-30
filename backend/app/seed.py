@@ -117,14 +117,14 @@ ALERTS = {
 
 TIMELINE = {
     "cola": [
-        {"id": "t1c", "time": "11:05", "type": "play", "icon": "🧶", "act": "玩耍 · 逗猫棒"},
-        {"id": "t2c", "time": "09:30", "type": "rest", "icon": "😴", "act": "窗边晒太阳休息"},
-        {"id": "t3c", "time": "07:50", "type": "eat", "icon": "🍽️", "act": "进食 · 约 40g"},
+        {"id": "t1c", "time": "11:05", "type": "play", "icon": "🧶", "act": "玩耍 · 逗猫棒", "source": "ai"},
+        {"id": "t2c", "time": "09:30", "type": "rest", "icon": "😴", "act": "窗边晒太阳休息", "source": "ai"},
+        {"id": "t3c", "time": "07:50", "type": "eat", "icon": "🍽️", "act": "进食 · 约 40g", "source": "ai"},
     ],
     "doudou": [
-        {"id": "t4c", "time": "11:00", "type": "active", "icon": "🐾", "act": "客厅来回踱步"},
-        {"id": "t5c", "time": "10:10", "type": "play", "icon": "🎾", "act": "玩耍 · 抛接球"},
-        {"id": "t6c", "time": "08:20", "type": "eat", "icon": "🍽️", "act": "进食 · 约 90g"},
+        {"id": "t4c", "time": "11:00", "type": "active", "icon": "🐾", "act": "客厅来回踱步", "source": "ai"},
+        {"id": "t5c", "time": "10:10", "type": "play", "icon": "🎾", "act": "玩耍 · 抛接球", "source": "ai"},
+        {"id": "t6c", "time": "08:20", "type": "eat", "icon": "🍽️", "act": "进食 · 约 90g", "source": "ai"},
     ],
 }
 

@@ -2,14 +2,14 @@
 AI 工具箱接口：问诊 / 视觉识别 / 健康周报 / 告警解读（MiMo 多模态）。
 全部要求登录 + 归属校验 + 每日配额；生成失败不扣次。
 """
-from datetime import date as date_cls, timedelta
+from datetime import date as date_cls, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from .. import auth, models
 from ..db import get_db
-from ..models import Alert, HealthRecord, Pet, WeightEntry
+from ..models import AiHistoryItem, Alert, HealthRecord, Pet, WeightEntry
 from ..schemas import (
     AlertExplainOut,
     ConsultIn,
@@ -19,6 +19,7 @@ from ..schemas import (
     WeeklyReportOut,
 )
 from ..services import ai_tools, quota
+from ..services.health_calc import trim_history
 from ..services.ownership import get_owned_pet
 
 router = APIRouter()
@@ -59,7 +60,10 @@ async def ai_vision(
     db: Session = Depends(get_db),
     user: models.User = Depends(auth.get_current_user),
 ):
-    """AI 视觉识别：便便评分 / 食物热量 / 体况评估（imageUrl 支持 URL 或 base64 data URI）。"""
+    """AI 视觉识别：便便评分 / 食物热量 / 体况评估（imageUrl 支持 URL 或 base64 data URI）。
+
+    不传 mode 时由模型先判别类别再评估；传了则按该类单任务评估。
+    """
     pet = get_owned_pet(db, user, pet_id)
     if not body.image_url.strip():
         raise HTTPException(422, "请提供图片")
@@ -102,6 +106,10 @@ async def ai_weekly_report(
         data = await ai_tools.weekly_report(pet, stats_summary, recent)
     except Exception as e:
         raise HTTPException(502, f"周报生成失败：{e}")
+    # 周报落入分析历史（与前端 mock 对齐），供「历史分析」翻阅
+    now = datetime.now().isoformat()
+    db.add(AiHistoryItem(pet_id=pet_id, kind="weeklyReport", payload=data, generated_at=now))
+    trim_history(db, pet_id)
     quota.record_usage(db, user_key, "report")
     db.commit()
     return WeeklyReportOut(title=data["title"], body=data["body"],

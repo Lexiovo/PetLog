@@ -188,11 +188,11 @@ export function ModuleSheet({
       body = (
         <View style={{ gap: 14 }}>
           <View style={{ gap: 10 }}>
-            <Text style={styles.groupLabel}>🍚 正在吃</Text>
+            <Text style={styles.groupLabel}>正在吃</Text>
             {current.length === 0 ? <Text style={styles.groupEmpty}>暂无在喂的猫粮</Text> : current.map(renderRecordRow)}
           </View>
           <View style={{ gap: 10 }}>
-            <Text style={styles.groupLabel}>📦 吃过的</Text>
+            <Text style={styles.groupLabel}>吃过的</Text>
             {past.length === 0 ? <Text style={styles.groupEmpty}>暂无历史记录</Text> : past.map(renderRecordRow)}
           </View>
         </View>
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: colors.danger,
-    backgroundColor: colors.dangerSoft,
+    backgroundColor: colors.brandSoft,
     borderRadius: 4,
     paddingHorizontal: 5,
     paddingVertical: 1,

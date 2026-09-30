@@ -44,7 +44,7 @@ export const DEMO_ACCOUNT: MockAccount = {
   email: 'demo@petlog.app',
   password: 'petlog123',
   name: '梁欣',
-  avatar: '👤',
+  avatar: 'user',
 };
 
 const EMPTY: AuthPersist = { token: null, user: null, accounts: [] };

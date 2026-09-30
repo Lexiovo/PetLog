@@ -9,6 +9,7 @@ import {
   NotificationItem,
   Pet,
   PetStatus,
+  PushSettings,
   SettingGroup,
   SootheOption,
   TimelineEvent,
@@ -24,7 +25,7 @@ export const pets: Pet[] = [
     sex: 'male',
     ageYears: 3,
     weightKg: 4.2,
-    avatar: '🐱',
+    avatar: 'paw',
     neutered: true,
   },
   {
@@ -35,7 +36,7 @@ export const pets: Pet[] = [
     sex: 'female',
     ageYears: 2,
     weightKg: 11.5,
-    avatar: '🐶',
+    avatar: 'paw',
     neutered: false,
   },
 ];
@@ -48,14 +49,14 @@ export const camera: CameraFeed = {
 
 export const statusByPet: Record<string, PetStatus> = {
   cola: {
-    emoji: '😴',
+    emoji: 'moonSleep',
     label: '休息中',
     behavior: 'rest',
     source: 'AI 行为识别',
     updatedAt: new Date(Date.now() - 60 * 1000).toISOString(),
   },
   doudou: {
-    emoji: '🧶',
+    emoji: 'activity',
     label: '玩耍中',
     behavior: 'play',
     source: 'AI 行为识别',
@@ -68,7 +69,7 @@ export const alertsByPet: Record<string, Alert[]> = {
     {
       id: 'a1',
       level: 'danger',
-      icon: '⚠️',
+      icon: 'alert',
       title: '检测到持续吠叫',
       desc: '建议远程安抚，或查看回放片段',
       time: '10:23',
@@ -76,7 +77,7 @@ export const alertsByPet: Record<string, Alert[]> = {
     {
       id: 'a2',
       level: 'warn',
-      icon: '🍽️',
+      icon: 'utensils',
       title: '长时间未进食',
       desc: '已 6 小时未检测到进食行为',
       time: '08:15',
@@ -86,7 +87,7 @@ export const alertsByPet: Record<string, Alert[]> = {
     {
       id: 'a3',
       level: 'warn',
-      icon: '💧',
+      icon: 'droplet',
       title: '饮水量偏低',
       desc: '今日饮水低于日常均值 40%',
       time: '11:40',
@@ -96,29 +97,35 @@ export const alertsByPet: Record<string, Alert[]> = {
 
 export const timelineByPet: Record<string, TimelineEvent[]> = {
   cola: [
-    { id: 't1', time: '11:05', type: 'play', icon: '🧶', act: '玩耍 · 逗猫棒' },
-    { id: 't2', time: '09:30', type: 'rest', icon: '😴', act: '窗边晒太阳休息' },
-    { id: 't3', time: '07:50', type: 'eat', icon: '🍽️', act: '进食 · 约 40g' },
+    { id: 't1', time: '11:05', type: 'play', icon: 'activity', act: '玩耍 · 逗猫棒', source: 'ai' },
+    { id: 't2', time: '09:30', type: 'rest', icon: 'moonSleep', act: '窗边晒太阳休息', source: 'ai' },
+    { id: 't3', time: '07:50', type: 'eat', icon: 'utensils', act: '进食 · 约 40g', source: 'ai' },
   ],
   doudou: [
-    { id: 't4', time: '11:00', type: 'active', icon: '🐾', act: '客厅来回踱步' },
-    { id: 't5', time: '10:10', type: 'play', icon: '🎾', act: '玩耍 · 抛接球' },
-    { id: 't6', time: '08:20', type: 'eat', icon: '🍽️', act: '进食 · 约 90g' },
+    { id: 't4', time: '11:00', type: 'active', icon: 'paw', act: '客厅来回踱步', source: 'ai' },
+    { id: 't5', time: '10:10', type: 'play', icon: 'activity', act: '玩耍 · 抛接球', source: 'ai' },
+    { id: 't6', time: '08:20', type: 'eat', icon: 'utensils', act: '进食 · 约 90g', source: 'ai' },
   ],
 };
 
 export const environment: Environment = {
   tempC: 27.5,
   humidity: 55,
-  note: 'AI 体感判断联动空调 · 米家云真实控制',
   acOn: true,
   purifierOn: false,
 };
 
+/** App 消息推送偏好：默认开启，免打扰 23:00–07:00（24 小时制）。 */
+export const pushSettings: PushSettings = {
+  enabled: true,
+  dndStart: '23:00',
+  dndEnd: '07:00',
+};
+
 export const sootheOptions: SootheOption[] = [
-  { id: 'music', emoji: '🎵', label: '安抚音乐', active: true },
-  { id: 'peer', emoji: '🐾', label: '同类叫声', active: false },
-  { id: 'owner', emoji: '🗣️', label: '主人语音', active: false },
+  { id: 'music', emoji: 'music', label: '安抚音乐', active: true },
+  { id: 'peer', emoji: 'paw', label: '同类叫声', active: false },
+  { id: 'owner', emoji: 'mic', label: '主人语音', active: false },
 ];
 
 export const featuredVlog: Vlog = {
@@ -126,23 +133,23 @@ export const featuredVlog: Vlog = {
   title: '可乐的一天 · 9月8日',
   date: '9月8日',
   durationSec: 38,
-  desc: '今天晒了 2 小时太阳☀️，还追了会儿逗猫棒~ 🎵 配乐：慵懒午后',
+  desc: '今天晒了 2 小时太阳，还追了会儿逗猫棒~ 配乐：慵懒午后',
   pushed: true,
-  cover: '🐱',
+  cover: 'film',
   featured: true,
 };
 
 export const vlogHistory: Vlog[] = [
-  { id: 'v1', title: '慵懒的周日', date: '9月7日', durationSec: 42, pushed: true, cover: '🎬' },
-  { id: 'v2', title: '躲猫猫大师', date: '9月6日', durationSec: 35, pushed: true, cover: '🎬' },
-  { id: 'v3', title: '元气早晨', date: '9月5日', durationSec: 29, pushed: true, cover: '🎬' },
+  { id: 'v1', title: '慵懒的周日', date: '9月7日', durationSec: 42, pushed: true, cover: 'film' },
+  { id: 'v2', title: '躲猫猫大师', date: '9月6日', durationSec: 35, pushed: true, cover: 'film' },
+  { id: 'v3', title: '元气早晨', date: '9月5日', durationSec: 29, pushed: true, cover: 'film' },
 ];
 
 /** 通知中心（App 消息推送收件箱种子）。 */
 export const notifications: NotificationItem[] = [
-  { id: 'n1', icon: '⚠️', title: '检测到持续吠叫', desc: '可乐 · 建议远程安抚', time: '10:23', tone: 'warn' },
-  { id: 'n2', icon: '🎬', title: '今日 Vlog 已生成', desc: '「可乐的一天」已推送到 App 消息', time: '09:30', tone: 'brand' },
-  { id: 'n3', icon: '💉', title: '疫苗即将到期', desc: '可乐 · 猫三联加强 11月20日', time: '昨天', tone: 'accent' },
+  { id: 'n1', icon: 'alert', title: '检测到持续吠叫', desc: '可乐 · 建议远程安抚', time: '10:23', tone: 'warn' },
+  { id: 'n2', icon: 'film', title: '今日 Vlog 已生成', desc: '「可乐的一天」已推送到 App 消息', time: '09:30', tone: 'brand' },
+  { id: 'n3', icon: 'syringe', title: '疫苗即将到期', desc: '可乐 · 猫三联加强 11月20日', time: '昨天', tone: 'accent' },
 ];
 
 export const healthByPet: Record<string, HealthProfile> = {
@@ -158,6 +165,50 @@ export const healthByPet: Record<string, HealthProfile> = {
       generatedAt: '2025-09-08T02:00:00.000Z',
       source: 'mock',
     },
+    history: [
+      {
+        id: 'ah_seed_1',
+        kind: 'insight',
+        generatedAt: '2025-09-08T02:00:00.000Z',
+        payload: {
+          summary: '体重较上月 +8%，建议关注饮食结构与运动量。',
+          score: 7.2,
+          priority: 'P1',
+          signals: [
+            { id: 'weight-trend', level: 'warn', text: '体重近3月持续上升，增幅约 +8%' },
+          ],
+          generatedAt: '2025-09-08T02:00:00.000Z',
+          source: 'mock',
+        },
+      },
+      {
+        id: 'ah_seed_2',
+        kind: 'weeklyReport',
+        generatedAt: '2025-09-01T02:00:00.000Z',
+        payload: {
+          title: '本周健康周报',
+          body: '本周整体状态良好，体重平稳，建议继续保持规律作息与均衡饮食。',
+          highlights: ['体重保持稳定', '饮食记录完整', '暂无异常告警'],
+          stars: 4,
+        },
+      },
+      {
+        id: 'ah_seed_3',
+        kind: 'insight',
+        generatedAt: '2025-08-25T02:00:00.000Z',
+        payload: {
+          summary: '体重略有上升趋势，建议留意每日摄入量。',
+          score: 7.8,
+          priority: 'P1',
+          signals: [
+            { id: 'weight-trend', level: 'ok', text: '体重较上月小幅上升约 +2%' },
+            { id: 'diet-balance', level: 'ok', text: '饮食记录完整，喂食节奏规律' },
+          ],
+          generatedAt: '2025-08-25T02:00:00.000Z',
+          source: 'mock',
+        },
+      },
+    ],
     weightLog: [
       { date: '2024-10-01', kg: 3.6 },
       { date: '2024-11-01', kg: 3.65 },
@@ -173,15 +224,15 @@ export const healthByPet: Record<string, HealthProfile> = {
       { date: '2025-09-01', kg: 4.2 },
     ],
     modules: [
-      { id: 'weight', emoji: '⚖️', title: '体重记录', detail: '趋势与历史' },
-      { id: 'temp', emoji: '🌡️', title: '体温记录', detail: '点击添加记录' },
-      { id: 'vaccine', emoji: '💉', title: '疫苗记录', detail: '下次：11月20日' },
-      { id: 'deworm', emoji: '🐛', title: '驱虫记录', detail: '体内外 · 已更新' },
-      { id: 'poop', emoji: '💩', title: '排便记录', detail: '1 便秘 … 5 稀便' },
-      { id: 'diet', emoji: '🥣', title: '饮食记录', detail: '皇家 · 40g/餐' },
-      { id: 'exam', emoji: '🩺', title: '体检报告', detail: '最近：8月10日' },
-      { id: 'medical', emoji: '🏥', title: '就医记录', detail: '就医 / 复诊' },
-      { id: 'export', emoji: '📤', title: '一键导出', detail: '就医 / 寄养调取' },
+      { id: 'weight', emoji: 'scale', title: '体重记录', detail: '趋势与历史' },
+      { id: 'temp', emoji: 'thermometer', title: '体温记录', detail: '点击添加记录' },
+      { id: 'vaccine', emoji: 'syringe', title: '疫苗记录', detail: '下次：11月20日' },
+      { id: 'deworm', emoji: 'bug', title: '驱虫记录', detail: '体内外 · 已更新' },
+      { id: 'poop', emoji: 'droplet', title: '排便记录', detail: '1 便秘 … 5 稀便' },
+      { id: 'diet', emoji: 'bowl', title: '饮食记录', detail: '皇家 · 40g/餐' },
+      { id: 'exam', emoji: 'stethoscope', title: '体检报告', detail: '最近：8月10日' },
+      { id: 'medical', emoji: 'heart', title: '就医记录', detail: '就医 / 复诊' },
+      { id: 'export', emoji: 'export', title: '一键导出', detail: '就医 / 寄养调取' },
     ],
     records: [
       {
@@ -273,6 +324,37 @@ export const healthByPet: Record<string, HealthProfile> = {
       generatedAt: '2025-09-08T02:00:00.000Z',
       source: 'mock',
     },
+    history: [
+      {
+        id: 'ah_seed_d1',
+        kind: 'insight',
+        generatedAt: '2025-09-08T02:00:00.000Z',
+        payload: {
+          summary: '各项指标平稳，运动量充足，继续保持~',
+          score: 9.0,
+          priority: 'P1',
+          signals: [{ id: 'overall-ok', level: 'ok', text: '体重、排便与驱虫节奏均正常' }],
+          generatedAt: '2025-09-08T02:00:00.000Z',
+          source: 'mock',
+        },
+      },
+      {
+        id: 'ah_seed_d2',
+        kind: 'insight',
+        generatedAt: '2025-08-20T02:00:00.000Z',
+        payload: {
+          summary: '体重稳定，驱虫计划已按时完成。',
+          score: 8.6,
+          priority: 'P1',
+          signals: [
+            { id: 'overall-ok', level: 'ok', text: '体重与排便节奏正常' },
+            { id: 'deworm-ok', level: 'ok', text: '体内外驱虫均在有效期内' },
+          ],
+          generatedAt: '2025-08-20T02:00:00.000Z',
+          source: 'mock',
+        },
+      },
+    ],
     weightLog: [
       { date: '2024-10-01', kg: 10.4 },
       { date: '2024-11-01', kg: 10.6 },
@@ -288,15 +370,15 @@ export const healthByPet: Record<string, HealthProfile> = {
       { date: '2025-09-01', kg: 11.5 },
     ],
     modules: [
-      { id: 'weight', emoji: '⚖️', title: '体重记录', detail: '趋势与历史' },
-      { id: 'temp', emoji: '🌡️', title: '体温记录', detail: '点击添加记录' },
-      { id: 'vaccine', emoji: '💉', title: '疫苗记录', detail: '下次：10月05日' },
-      { id: 'deworm', emoji: '🐛', title: '驱虫记录', detail: '体内 · 待更新' },
-      { id: 'poop', emoji: '💩', title: '排便记录', detail: '1 便秘 … 5 稀便' },
-      { id: 'diet', emoji: '🥣', title: '饮食记录', detail: '冠能 · 90g/餐' },
-      { id: 'exam', emoji: '🩺', title: '体检报告', detail: '最近：7月28日' },
-      { id: 'medical', emoji: '🏥', title: '就医记录', detail: '就医 / 复诊' },
-      { id: 'export', emoji: '📤', title: '一键导出', detail: '就医 / 寄养调取' },
+      { id: 'weight', emoji: 'scale', title: '体重记录', detail: '趋势与历史' },
+      { id: 'temp', emoji: 'thermometer', title: '体温记录', detail: '点击添加记录' },
+      { id: 'vaccine', emoji: 'syringe', title: '疫苗记录', detail: '下次：10月05日' },
+      { id: 'deworm', emoji: 'bug', title: '驱虫记录', detail: '体内 · 待更新' },
+      { id: 'poop', emoji: 'droplet', title: '排便记录', detail: '1 便秘 … 5 稀便' },
+      { id: 'diet', emoji: 'bowl', title: '饮食记录', detail: '冠能 · 90g/餐' },
+      { id: 'exam', emoji: 'stethoscope', title: '体检报告', detail: '最近：7月28日' },
+      { id: 'medical', emoji: 'heart', title: '就医记录', detail: '就医 / 复诊' },
+      { id: 'export', emoji: 'export', title: '一键导出', detail: '就医 / 寄养调取' },
     ],
     records: [
       {
@@ -336,23 +418,25 @@ export const healthByPet: Record<string, HealthProfile> = {
 export const settingGroups: SettingGroup[] = [
   {
     id: 'device',
-    title: '设备与联动',
+    title: '设备管理',
     priority: 'P1',
     rows: [
-      { id: 'camera', icon: '📷', label: '摄像头管理', value: '客厅 · 在线' },
-      { id: 'climate', icon: '❄️', label: '米家设备联动控温', value: '已连接' },
+      // icon 用线性图标名（全站零 emoji）；value 是设备状态提示
+      { id: 'camera', icon: 'camera', label: '摄像头管理', value: '客厅 · 在线' },
+      { id: 'ac', icon: 'wind', label: '空调管理', value: '已连接' },
+      { id: 'purifier', icon: 'sparkles', label: '空气净化器' },
     ],
   },
   {
     id: 'push',
     title: '推送与通知',
     rows: [
-      { id: 'appPush', icon: '🔔', label: 'App 消息推送', value: '已开启' },
-      { id: 'dnd', icon: '⏰', label: '告警免打扰时段', value: '23:00–07:00' },
+      // kind=switch：行内开关直接交互；点行身进详情（内含免打扰时段）
+      { id: 'appPush', icon: 'bell', label: 'App 消息推送', kind: 'switch' },
     ],
   },
   {
     id: 'misc',
-    rows: [{ id: 'settings', icon: '⚙️', label: '设置' }],
+    rows: [{ id: 'settings', icon: 'settings', label: '设置' }],
   },
 ];

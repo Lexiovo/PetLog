@@ -90,15 +90,29 @@ async def _to_data_uri(image_url: str) -> str:
         return f"data:{mime};base64,{base64.b64encode(res.content).decode()}"
 
 
-async def vision(pet: Pet, mode: str, image_url: str) -> dict:
-    """多模态识别：便便评分 / 食物热量 / 体况评估。image_url 支持 http(s) 或 data URI。"""
-    mode_desc = VISION_MODES.get(mode, VISION_MODES["poop"])
-    sys_p = (
-        f"你是宠物健康视觉助手。任务：{mode_desc}。\n"
-        '只输出 JSON，结构：{"verdict": "一句话结论(30字内)", "score": 1-5数字或null, '
-        '"advice": "一句建议(40字内)", "detail": "简要依据(50字内)"}\n'
-        "score 仅便便评分模式给出（1 便秘…5 稀便）；其他模式给 null。看不清/不是目标对象时如实说明。"
-    )
+async def vision(pet: Pet, mode: str | None, image_url: str) -> dict:
+    """多模态识别。mode 给定时做单任务评估（便便/食物/体况）；不给定时由模型先判别类别再评估。
+
+    image_url 支持 http(s) 或 data URI。返回的 mode 是**识别出**的类别（调用方据此决定要不要给 Bristol 分）。
+    """
+    if mode in VISION_MODES:
+        task_desc = VISION_MODES[mode]
+        sys_p = (
+            f"你是宠物健康视觉助手。任务：{task_desc}。\n"
+            '只输出 JSON，结构：{"verdict": "一句话结论(30字内)", "score": 1-5数字或null, '
+            '"advice": "一句建议(40字内)", "detail": "简要依据(50字内)"}\n'
+            "score 仅便便评分模式给出（1 便秘…5 稀便）；其他模式给 null。看不清/不是目标对象时如实说明。"
+        )
+    else:
+        # 无类别提示：先分类，再按同一套 JSON 输出评估（mode 由模型回报）
+        sys_p = (
+            "你是宠物健康视觉助手。主人可能拍了便便、宠物食物或宠物体况，"
+            "请先判别这张图属于哪一类，再按该类评估。\n"
+            '只输出 JSON，结构：{"mode": "poop|food|body", "verdict": "一句话结论(30字内)", '
+            '"score": 1-5数字或null, "advice": "一句建议(40字内)", "detail": "简要依据(50字内)"}\n'
+            "mode 取 poop（便便）/ food（食物）/ body（体况）；score 仅便便给 Bristol 1-5 分"
+            "（1 便秘…3 正常…5 稀便），其余给 null。看不清/都不是时如实说明，mode 给最接近的一类。"
+        )
     data = await _chat([
         {"role": "system", "content": sys_p},
         {"role": "user", "content": [
@@ -108,8 +122,13 @@ async def vision(pet: Pet, mode: str, image_url: str) -> dict:
     ])
     score = data.get("score")
     score = int(score) if isinstance(score, (int, float)) and 1 <= int(score) <= 5 else None
+    # 命中单任务模式时 mode 以请求为准（与调用方一致）；否则取模型判别结果，非法值兜底 body
+    detected = str(data.get("mode") or "").lower()
+    out_mode = mode if mode in VISION_MODES else (detected if detected in VISION_MODES else "body")
+    if out_mode != "poop":
+        score = None  # Bristol 分只对便便成立，其他类别即使模型给了也丢掉
     return {
-        "mode": mode,
+        "mode": out_mode,
         "verdict": str(data.get("verdict") or "识别完成"),
         "score": score,
         "advice": str(data.get("advice") or ""),

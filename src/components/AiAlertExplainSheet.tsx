@@ -7,12 +7,14 @@ import { api } from '../mock/api';
 import { AiAlertExplanation, Alert } from '../mock/types';
 import { colors, radius } from '../theme';
 import { PrimaryButton } from './Form';
+import { Icon } from './Icon';
 import { Sheet } from './Sheet';
 
+/** 风险三档：同一陶土红里用深浅区分。 */
 const SEV = {
-  low: { color: colors.accent, label: '低风险' },
-  medium: { color: colors.warn, label: '中风险' },
-  high: { color: colors.danger, label: '高风险' },
+  low: { color: colors.brandLight, label: '低风险' },
+  medium: { color: colors.brand, label: '中风险' },
+  high: { color: colors.brandDeep, label: '高风险' },
 } as const;
 
 export function AiAlertExplainSheet({
@@ -55,16 +57,17 @@ export function AiAlertExplainSheet({
     <Sheet visible={!!alert} onClose={onClose} title="AI 告警解读">
       {alert ? (
         <View style={styles.alertBox}>
-          <Text style={styles.alertTitle}>
-            {alert.icon} {alert.title}
-          </Text>
+          <View style={styles.alertTitleRow}>
+            <Icon name={alert.icon} size={16} color={colors.brandDeep} strokeWidth={1.9} />
+            <Text style={styles.alertTitle}>{alert.title}</Text>
+          </View>
           <Text style={styles.alertDesc}>
             {alert.desc} · {alert.time}
           </Text>
         </View>
       ) : null}
 
-      {busy ? <Text style={styles.busy}>✨ AI 解读中…</Text> : null}
+      {busy ? <Text style={styles.busy}>AI 解读中…</Text> : null}
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
       {result && sev ? (
@@ -73,13 +76,18 @@ export function AiAlertExplainSheet({
             <View style={[styles.sevBadge, { backgroundColor: sev.color + '22' }]}>
               <Text style={[styles.sevText, { color: sev.color }]}>{sev.label}</Text>
             </View>
-            {result.isUrgent ? <Text style={styles.urgent}>⚡ 需要尽快处理</Text> : null}
+            {result.isUrgent ? (
+              <View style={styles.urgentRow}>
+                <Icon name="alert" size={12} color={colors.danger} strokeWidth={2} />
+                <Text style={styles.urgent}>需要尽快处理</Text>
+              </View>
+            ) : null}
           </View>
-          <Text style={styles.rowTitle}>🔍 可能原因</Text>
+          <Text style={styles.rowTitle}>可能原因</Text>
           <Text style={styles.rowText}>{result.cause}</Text>
-          <Text style={styles.rowTitle}>💡 建议处理</Text>
+          <Text style={styles.rowTitle}>建议处理</Text>
           <Text style={styles.rowText}>{result.action}</Text>
-          <Text style={styles.warn}>⚠️ AI 分析仅供参考，异常持续请咨询执业兽医</Text>
+          <Text style={styles.warn}>AI 分析仅供参考，异常持续请咨询执业兽医</Text>
         </View>
       ) : null}
 
@@ -95,20 +103,22 @@ const styles = StyleSheet.create({
     padding: 12,
     marginBottom: 12,
   },
+  alertTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   alertTitle: { fontSize: 14, fontWeight: '700', color: colors.ink },
   alertDesc: { fontSize: 11, color: colors.ink3, marginTop: 4 },
-  busy: { fontSize: 12, color: colors.indigo, paddingVertical: 16, textAlign: 'center' },
+  busy: { fontSize: 12, color: colors.brandDeep, paddingVertical: 16, textAlign: 'center' },
   error: { color: colors.danger, fontSize: 12, paddingVertical: 8 },
   result: {
-    backgroundColor: colors.indigoSoft,
+    backgroundColor: colors.brandTint,
     borderRadius: radius.md,
     padding: 12,
     borderWidth: 1,
-    borderColor: colors.indigoBorder,
+    borderColor: colors.brandSoft,
   },
   sevRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   sevBadge: { borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   sevText: { fontSize: 11, fontWeight: '800' },
+  urgentRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   urgent: { fontSize: 11, fontWeight: '700', color: colors.danger },
   rowTitle: { fontSize: 12, fontWeight: '700', color: colors.ink2, marginTop: 10 },
   rowText: { fontSize: 13, color: colors.ink, marginTop: 3, lineHeight: 19 },

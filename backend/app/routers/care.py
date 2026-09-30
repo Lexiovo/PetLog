@@ -107,16 +107,23 @@ def list_timeline(pet_id: str, db: Session = Depends(get_db), user: models.User 
     rows = (
         db.query(TimelineEvent).filter_by(pet_id=pet_id).order_by(TimelineEvent.time.desc()).all()
     )
-    return [TimelineEventOut(id=t.id, time=t.time, type=t.type, icon=t.icon, act=t.act) for t in rows]
+    return [
+        TimelineEventOut(id=t.id, time=t.time, type=t.type, icon=t.icon, act=t.act, source=t.source)
+        for t in rows
+    ]
 
 
 @router.post("/pets/{pet_id}/timeline", response_model=TimelineEventOut)
 def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     get_owned_pet(db, user, pet_id)
-    evt = TimelineEvent(pet_id=pet_id, time=body.time, type=body.type, icon=body.icon, act=body.act)
+    evt = TimelineEvent(
+        pet_id=pet_id, time=body.time, type=body.type, icon=body.icon, act=body.act, source=body.source
+    )
     db.add(evt)
     db.commit()
-    return TimelineEventOut(id=evt.id, time=evt.time, type=evt.type, icon=evt.icon, act=evt.act)
+    return TimelineEventOut(
+        id=evt.id, time=evt.time, type=evt.type, icon=evt.icon, act=evt.act, source=evt.source
+    )
 
 
 # ---------------------------------------------------------------- 安抚

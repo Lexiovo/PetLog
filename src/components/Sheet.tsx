@@ -1,7 +1,6 @@
 /**
  * 通用底部弹窗：Modal 透明 + Pressable 背板(点空白关闭)，内容区可滚动。
- * 抽自 PetSwitchHeader 的弹窗模式，供各模块的详情 / 表单 / 动作单复用。
- * 用 animationType="fade"(RNW 的 slide 有毛病)；点内容不冒泡到背板。
+ * 暖米纸感面板 + 大圆角，对齐参考图的 bottom sheet。
  */
 import React from 'react';
 import {
@@ -46,7 +45,7 @@ export function Sheet({
             <View style={styles.header}>
               <Text style={styles.title}>{title}</Text>
               <TouchableOpacity style={styles.closeBtn} onPress={onClose} hitSlop={10} activeOpacity={0.7}>
-                <Icon name="x" size={18} color={colors.ink2} strokeWidth={2.2} />
+                <Icon name="x" size={17} color={colors.ink2} strokeWidth={2} />
               </TouchableOpacity>
             </View>
             {scroll ? (
@@ -70,38 +69,38 @@ export function Sheet({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(16,19,26,.4)', justifyContent: 'flex-end' },
+  backdrop: { flex: 1, backgroundColor: 'rgba(45,40,34,.42)', justifyContent: 'flex-end' },
   sheet: {
     backgroundColor: colors.card,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 30,
+    borderTopLeftRadius: radius.xl,
+    borderTopRightRadius: radius.xl,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    paddingBottom: 32,
     maxHeight: '86%',
     ...shadowLg,
   },
   sheetTall: { minHeight: '62%' },
   handle: {
     alignSelf: 'center',
-    width: 40,
+    width: 42,
     height: 4,
     borderRadius: 2,
     backgroundColor: colors.line,
-    marginBottom: 12,
+    marginBottom: 14,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 12,
+    marginBottom: 14,
   },
-  title: { fontSize: 17, fontWeight: '800', color: colors.ink },
+  title: { fontSize: 19, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: colors.bg,
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    backgroundColor: colors.neutralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },

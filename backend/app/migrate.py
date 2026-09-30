@@ -49,7 +49,11 @@ def _add_column_ddl(dialect, table_name: str, col) -> str:
 
 
 def _ensure_columns(engine: Engine) -> None:
-    """通用列补齐：models 声明了但库里缺的列，逐列 ALTER 补上。"""
+    """通用列补齐：models 声明了但库里缺的列，逐列 ALTER 补上。
+
+    覆盖本次合并进来的 `timeline_events.source` 与 `users.push_enabled` / `dnd_start` /
+    `dnd_end` —— 不需要手写 ALTER，models.py 声明了就会补。
+    """
     insp = inspect(engine)
     tables = set(insp.get_table_names())
     dialect = engine.dialect
@@ -92,12 +96,29 @@ def _backfill_pet_owner(engine: Engine) -> None:
         )
 
 
+def _backfill_timeline_source(engine: Engine) -> None:
+    """语义迁移：timeline_events.source 旧数据回填 'ai'（幂等）。
+
+    旧版只有 AI 识别会写时间线，所以历史行一律按自动记录归类。
+    `_ensure_columns` 加列时已给 DEFAULT 'ai'，这里兜住「列早就在但值为 NULL」的情况。
+    """
+    insp = inspect(engine)
+    if "timeline_events" not in insp.get_table_names():
+        return
+    cols = {c["name"] for c in insp.get_columns("timeline_events")}
+    if "source" not in cols:
+        return
+    with engine.begin() as conn:
+        conn.execute(text("UPDATE timeline_events SET source = 'ai' WHERE source IS NULL"))
+
+
 def migrate_schema(engine: Engine) -> None:
     insp = inspect(engine)
     if "pets" not in insp.get_table_names():
         return  # 全新库：create_all 已建新结构，无需迁移
-    _ensure_columns(engine)  # 通用列补齐（pets.user_id、environment.purifier_on 等一切缺列）
+    _ensure_columns(engine)  # 通用列补齐（pets.user_id、users.push_*、timeline_events.source 等一切缺列）
     _backfill_pet_owner(engine)  # 语义回填
+    _backfill_timeline_source(engine)  # 语义回填
     try:
         with engine.begin() as conn:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_pets_user_id ON pets (user_id)"))

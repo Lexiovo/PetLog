@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,10 +34,14 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # pbkdf2_sha256$iters$salt$hash
     name: Mapped[str] = mapped_column(String(80), default="")
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 头像：图标名 / emoji，或用户上传后的 data URI / 图片 URL（故用 Text 不限长）
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
-    # 用户设置（appPush / dnd 等），JSON 存储便于扩展
-    settings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    # App 消息推送偏好：总开关 + 免打扰时段（24 小时制 HH:mm，允许跨零点）。
+    # 用三个专列而非 JSON：dnd_start/dnd_end 是可校验的时间，不是显示字符串。
+    push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    dnd_start: Mapped[str] = mapped_column(String(5), default="23:00")
+    dnd_end: Mapped[str] = mapped_column(String(5), default="07:00")
 
 
 class Device(Base):
@@ -95,7 +100,8 @@ class Pet(Base):
     sex: Mapped[str] = mapped_column(String(10))  # male | female
     age_years: Mapped[float] = mapped_column(Float)
     weight_kg: Mapped[float] = mapped_column(Float)
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 同 User.avatar：图标名 / emoji / 上传后的图片 URI
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     neutered: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # None=未知
 
 
@@ -149,6 +155,18 @@ class WeightEntry(Base):
     kg: Mapped[float] = mapped_column(Float)
 
 
+class AiHistoryItem(Base):
+    """AI 分析历史（健康分析 / 健康周报统一快照，payload 与前端同构 camelCase）。"""
+
+    __tablename__ = "ai_history_items"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("ah"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # insight | weeklyReport
+    payload: Mapped[dict] = mapped_column(JSON)  # HealthInsight / AiWeeklyReport
+    generated_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
 class Alert(Base):
     __tablename__ = "alerts"
 
@@ -171,6 +189,8 @@ class TimelineEvent(Base):
     type: Mapped[str] = mapped_column(String(20))  # BehaviorType
     icon: Mapped[str] = mapped_column(String(10))
     act: Mapped[str] = mapped_column(String(120))
+    # ai=行为识别自动记录（主路径）；manual=用户手动补记
+    source: Mapped[str] = mapped_column(String(10), default="ai")
 
 
 class CareStatus(Base):
