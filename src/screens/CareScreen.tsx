@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
@@ -24,7 +25,10 @@ import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
-import { Alert, BehaviorType, TimelineEvent } from '../mock/types';
+import { Alert, BehaviorAnalysis, BehaviorType, TimelineEvent } from '../mock/types';
+
+// 测试视频（打包进 APK 的素材）
+const TEST_VIDEO = require('../../assets/test_video.mp4');
 
 function timeAgo(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -90,6 +94,50 @@ export function CareScreen() {
   const [talking, setTalking] = useState(false);
   const [flash, setFlash] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+
+  // AI 行为分析
+  const [analysis, setAnalysis] = useState<BehaviorAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiAlerts, setAiAlerts] = useState<Alert[]>([]);
+  const [aiTimeline, setAiTimeline] = useState<TimelineEvent[]>([]);
+
+  // 视频播放器（expo-video）
+  const player = useVideoPlayer(TEST_VIDEO, (p) => {
+    p.loop = true;
+    p.muted = true;
+    p.play();
+  });
+
+  /** 触发 AI 行为分析 */
+  async function onAnalyze() {
+    if (analyzing) return;
+    setAnalyzing(true);
+    try {
+      const result = await api.analyzeBehavior();
+      setAnalysis(result);
+      // 填入已有告警区域
+      setAiAlerts(result.alerts);
+      // 填入已有时间线区域
+      const timelineEvents: TimelineEvent[] = result.timeline.map((e, i) => ({
+        id: `ai_tl_${i}`,
+        time: e.timeStr,
+        type: (e.behavior === 'resting' ? 'rest' : e.behavior === 'playing' ? 'play' : e.behavior === 'eating' ? 'eat' : 'active') as BehaviorType,
+        icon: e.alert ? '⚠️' : e.highlightScore >= 2 ? '⭐' : '🐾',
+        act: e.description,
+      }));
+      setAiTimeline(timelineEvents);
+      // 干预事件自动触发安抚
+      if (result.interventions.length > 0) {
+        toast(`🤖 检测到 ${result.interventions[0].behavior}，已触发安抚音乐`, 'sparkles');
+      } else {
+        toast('AI 分析完成', 'check');
+      }
+    } catch {
+      toast('分析失败，请检查后端配置');
+    } finally {
+      setAnalyzing(false);
+    }
+  }
 
   // 弹窗
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -207,14 +255,20 @@ export function CareScreen() {
     );
   }
 
-  const alertList = alerts.data ?? [];
+  const alertList = [...(alerts.data ?? []), ...aiAlerts];
 
   return (
     <>
       <PetSwitchHeader />
       <ScreenBody>
-        {/* 实时画面 */}
+        {/* 实时画面（测试视频） */}
         <View style={styles.live}>
+          <VideoView
+            style={StyleSheet.absoluteFill}
+            player={player}
+            contentFit="cover"
+            nativeControls={false}
+          />
           <View style={styles.camLabel}>
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
@@ -255,6 +309,25 @@ export function CareScreen() {
             <CamBtn icon="maximize" label="全屏" onPress={() => setFullscreen(true)} />
           </View>
         </View>
+
+        {/* AI 行为分析 */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onAnalyze}
+          disabled={analyzing}
+          style={styles.aiBtn}
+        >
+          <Text style={styles.aiBtnText}>
+            {analyzing ? '🤖 AI 分析中…' : '🤖 AI 行为分析'}
+          </Text>
+          {analysis ? (
+            <Text style={styles.aiBtnSub}>
+              {analysis.stats.llmCalls} 次分析 · {analysis.stats.motionPct}% 运动 · {analysis.alerts.length} 告警
+            </Text>
+          ) : (
+            <Text style={styles.aiBtnSub}>点击分析监控画面中的猫咪行为</Text>
+          )}
+        </TouchableOpacity>
 
         {/* 当前状态 */}
         <Card>
@@ -410,10 +483,10 @@ export function CareScreen() {
         <Card>
           {timeline.loading && !timeline.data ? (
             <Skeleton height={80} />
-          ) : (timeline.data ?? []).length === 0 ? (
+          ) : [...(timeline.data ?? []), ...aiTimeline].length === 0 ? (
             <EmptyHint text="今天还没有识别到行为，可点「记一笔」补记" />
           ) : (
-            <Timeline events={timeline.data ?? []} />
+            <Timeline events={[...(timeline.data ?? []), ...aiTimeline]} />
           )}
         </Card>
       </ScreenBody>
@@ -685,6 +758,19 @@ const styles = StyleSheet.create({
   },
   camBtnOn: { backgroundColor: colors.brand },
   camBtnText: { color: '#FFFFFF', fontSize: 9, fontWeight: '600' },
+
+  aiBtn: {
+    backgroundColor: colors.brandSoft,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.brand,
+  },
+  aiBtnText: { fontSize: 15, fontWeight: '700', color: colors.brandDeep },
+  aiBtnSub: { fontSize: 11, color: colors.ink3, marginTop: 3 },
 
   // 深色媒体区：与 colors.media 同色（摄像头 / 全屏播放）
   fullscreen: {

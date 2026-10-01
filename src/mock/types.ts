@@ -108,6 +108,58 @@ export interface Vlog {
   pushed: boolean;
   cover: string; // Icon 图标名占位
   featured?: boolean;
+  /** 精彩片段列表（AI 生成） */
+  clips?: VlogClip[];
+}
+
+/** 一个精彩片段（5-10s） */
+export interface VlogClip {
+  start: number;
+  end: number;
+  behavior: string;
+  description: string;
+  score: number;
+}
+
+/** AI 行为分析结果 */
+export interface BehaviorAnalysis {
+  timeline: BehaviorEntry[];
+  alerts: Alert[];
+  interventions: InterventionEvent[];
+  stats: {
+    videoDurationSec: number;
+    llmCalls: number;
+    motionPct: number;
+    totalSec: number;
+  };
+}
+
+/** Vlog 生成结果 */
+export interface VlogResult {
+  vlog: Vlog;
+  clips: VlogClip[];
+  videoUrl: string;
+}
+
+/** 行为分析单条结果 */
+export interface BehaviorEntry {
+  timestamp: number;
+  timeStr: string;
+  behavior: string;
+  category: 'normal' | 'abnormal';
+  confidence: number;
+  description: string;
+  alert: boolean;
+  alertLevel: 'info' | 'warning' | 'critical';
+  highlightScore: number;
+}
+
+/** 远程干预事件 */
+export interface InterventionEvent {
+  behavior: string;
+  sound: string;
+  durationSec: number;
+  triggeredAt: number;
 }
 
 /** 一条体重记录。 */

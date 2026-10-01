@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
@@ -11,8 +12,9 @@ import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
+import { generateVlog } from '../services/vlogAnalyzer';
 import { colors, radius, shadow } from '../theme';
-import { Vlog } from '../mock/types';
+import { Vlog, VlogClip } from '../mock/types';
 
 function fmtDur(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -27,12 +29,61 @@ export function VlogScreen() {
   const featured = useAsync(() => api.getFeaturedVlog(), [dataVersion]);
   const history = useAsync(() => api.getVlogHistory(), [dataVersion]);
 
-  const [playing, setPlaying] = useState<Vlog | null>(null);
   const [actionOn, setActionOn] = useState<Vlog | null>(null);
   const [renaming, setRenaming] = useState<Vlog | null>(null);
   const [confirmDel, setConfirmDel] = useState<Vlog | null>(null);
   const [busy, setBusy] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
+
+  // AI 精彩集锦生成
+  const [generating, setGenerating] = useState(false);
+  const [generatedVlog, setGeneratedVlog] = useState<Vlog | null>(null);
+  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<Vlog | null>(null);
+
+  // 集锦播放器（生成前为空，生成后加载剪辑好的视频）
+  const player = useVideoPlayer(null, (p) => {
+    p.loop = false;
+    p.muted = false;
+  });
+
+  /**
+   * 生成每日精彩集锦（调后端）
+   * 后端：LLM 分析 + ffmpeg 剪辑拼接 → 返回真实集锦视频
+   */
+  async function onGenerate() {
+    if (generating) return;
+    setGenerating(true);
+    try {
+      const result = await generateVlog();
+
+      const vlog: Vlog = {
+        id: 'generated',
+        title: `今日精彩集锦 · ${result.clips.length} 个片段`,
+        date: `${new Date().getMonth() + 1}月${new Date().getDate()}日`,
+        durationSec: Math.round(result.totalSec),
+        desc: result.desc,
+        pushed: false,
+        cover: '🎬',
+        featured: true,
+        clips: result.clips,
+      };
+      setGeneratedVlog(vlog);
+      setGeneratedVideoUrl(result.videoUrl);
+
+      // 加载剪辑好的集锦视频并播放
+      player.replace(result.videoUrl);
+      setPlaying(vlog);
+      player.play();
+
+      toast(`🎬 已生成 ${result.clips.length} 个精彩片段`, 'sparkles');
+      refresh();
+    } catch (e: any) {
+      toast(`生成失败: ${e?.message ?? '未知错误'}`);
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   const list = history.data ?? [];
 
@@ -73,26 +124,57 @@ export function VlogScreen() {
       />
       <ScreenBody>
         <SectionTitle title="今日精选" doodle />
-        {featured.loading || !featured.data ? (
-          <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />
-        ) : (
-          <TouchableOpacity activeOpacity={0.9} onPress={() => setPlaying(featured.data)}>
-            <View style={styles.hero}>
-              <View style={styles.autoBadge}>
-                <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
-                <Text style={styles.autoBadgeText}>今日自动整理</Text>
+        {(() => {
+          const hasGenerated = !!generatedVlog;
+          const heroData = generatedVlog ?? featured.data;
+          if (featured.loading && !heroData) {
+            return <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />;
+          }
+          if (!heroData) return null;
+          return (
+            <TouchableOpacity activeOpacity={0.9} onPress={() => {
+              if (!hasGenerated || !generatedVideoUrl) {
+                toast('请先生成精彩集锦', 'sparkles');
+                return;
+              }
+              player.replace(generatedVideoUrl);
+              setPlaying(heroData);
+              player.play();
+            }}>
+              <View style={styles.hero}>
+                <View style={styles.autoBadge}>
+                  <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
+                  <Text style={styles.autoBadgeText}>{hasGenerated ? 'AI 生成集锦' : '今日自动整理'}</Text>
+                </View>
+                {hasGenerated && (
+                  <View style={styles.dur}>
+                    <Text style={styles.durText}>{fmtDur(heroData.durationSec)}</Text>
+                  </View>
+                )}
+                <View style={styles.play}>
+                  <PlayGlyph size={22} color={colors.brandDeep} />
+                </View>
+                <Text style={styles.heroTitle}>{heroData.title}</Text>
+                {hasGenerated && heroData.desc ? <Text style={styles.heroDesc}>{heroData.desc}</Text> : null}
               </View>
-              <View style={styles.dur}>
-                <Text style={styles.durText}>{fmtDur(featured.data.durationSec)}</Text>
-              </View>
-              <View style={styles.play}>
-                <PlayGlyph size={22} color={colors.brandDeep} />
-              </View>
-              <Text style={styles.heroTitle}>{featured.data.title}</Text>
-              {featured.data.desc ? <Text style={styles.heroDesc}>{featured.data.desc}</Text> : null}
-            </View>
-          </TouchableOpacity>
-        )}
+            </TouchableOpacity>
+          );
+        })()}
+
+        {/* AI 生成精彩集锦 */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onGenerate}
+          disabled={generating}
+          style={[styles.genBtn, generating && { opacity: 0.6 }]}
+        >
+          <Text style={styles.genBtnText}>
+            {generating ? '🎬 生成中…' : '🎬 生成精彩集锦'}
+          </Text>
+          <Text style={styles.genBtnSub}>
+            {generating ? 'AI 分析中，请稍候…' : 'AI 筛选精彩片段 · 5-10s/段 × 最多5段'}
+          </Text>
+        </TouchableOpacity>
 
         <View style={styles.pushNote}>
           <Icon name="check" size={14} color={colors.brandDeep} strokeWidth={2.4} />
@@ -118,23 +200,38 @@ export function VlogScreen() {
         </Card>
       </ScreenBody>
 
-      {/* 播放器 */}
-      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={() => setPlaying(null)}>
-        <Pressable style={styles.playerBackdrop} onPress={() => setPlaying(null)}>
-          <Pressable style={styles.player} onPress={() => {}}>
+      {/* 播放器（集锦视频 + 原生控制条，触控直达视频） */}
+      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={() => { setPlaying(null); player.pause(); }}>
+        <View style={styles.playerBackdrop}>
+          {/* 点击背景关闭（在播放器下层） */}
+          <TouchableOpacity
+            style={styles.backdropClose}
+            activeOpacity={1}
+            onPress={() => { setPlaying(null); player.pause(); }}
+          />
+          {/* 播放器（在上层，触控直达视频控件） */}
+          <View style={[styles.player, { zIndex: 1 }]}>
             <View style={styles.playerStage}>
-              <Icon name={playing?.cover ?? 'film'} size={64} color="#FFFFFF" strokeWidth={1.4} />
-              <View style={styles.playerPlay}>
-                <PlayGlyph size={22} color={colors.brandDeep} />
-              </View>
+              <VideoView
+                style={StyleSheet.absoluteFill}
+                player={player}
+                contentFit="contain"
+                nativeControls
+              />
             </View>
-            <Text style={styles.playerTitle}>{playing?.title}</Text>
+            <Text style={styles.playerTitle}>{playing?.title ?? '精彩集锦'}</Text>
             <Text style={styles.playerMeta}>
-              {playing?.date} · {playing ? fmtDur(playing.durationSec) : ''}
+              {playing ? `${playing.date} · ${fmtDur(playing.durationSec)}` : ''}
             </Text>
-            <PrimaryButton label="关闭" onPress={() => setPlaying(null)} style={{ marginTop: 12 }} />
-          </Pressable>
-        </Pressable>
+            <TouchableOpacity
+              style={styles.closeBtn}
+              activeOpacity={0.7}
+              onPress={() => { setPlaying(null); player.pause(); }}
+            >
+              <Text style={styles.closeBtnText}>关闭</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       {/* 行操作 */}
@@ -352,6 +449,22 @@ const styles = StyleSheet.create({
   },
   pushNoteText: { fontSize: 12, color: colors.brandDeep, fontWeight: '600', flex: 1 },
 
+  genBtn: {
+    backgroundColor: colors.brandSoft,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.brand,
+  },
+  genBtnText: { fontSize: 15, fontWeight: '700', color: colors.brandDeep },
+  genBtnSub: { fontSize: 11, color: colors.ink3, marginTop: 3 },
+
+  genStatus: { fontSize: 14, color: colors.ink, fontWeight: '600', textAlign: 'center' },
+  genStatusSub: { fontSize: 11, color: colors.ink3, textAlign: 'center', marginTop: 6 },
+
   item: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   itemMain: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'center' },
   thumb: {
@@ -371,7 +484,11 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(45,40,34,.55)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
+  },
+  backdropClose: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
   },
   player: {
     width: '100%',
@@ -381,25 +498,24 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   playerStage: {
-    height: 200,
+    height: 240,
     borderRadius: radius.md,
     backgroundColor: '#2D2822',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
     overflow: 'hidden',
-  },
-  playerPlay: {
-    position: 'absolute',
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    marginBottom: 12,
   },
   playerTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
   playerMeta: { fontSize: 12, color: colors.ink3, marginTop: 3 },
+  closeBtn: {
+    marginTop: 14,
+    backgroundColor: colors.bg,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  closeBtnText: { fontSize: 15, fontWeight: '600', color: colors.ink2 },
 
   actionRow: {
     flexDirection: 'row',

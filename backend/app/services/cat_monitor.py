@@ -218,9 +218,9 @@ def get_video_duration(video_path: str) -> float:
 
 def analyze_video(
     video_path: str,
-    interval_sec: float = 2.0,
-    llm_min_interval: float = 10.0,
-    frames_for_llm: int = 3,
+    interval_sec: float = 10.0,
+    llm_min_interval: float = 30.0,
+    frames_for_llm: int = 4,
     motion_threshold: float = 0.02,
 ) -> dict:
     """
@@ -254,15 +254,17 @@ def analyze_video(
 
     motion_frames = [m for m in motion_results if m[3]]
 
-    # Step3: LLM 分析（仅运动帧）
+    # Step3: LLM 分析（并行调用）
     logger.info(f"LLM分析: {len(motion_frames)}运动帧")
     intervention_mgr = InterventionManager()
     timeline = []
     alerts = []
-    frame_buffer: list[tuple[float, str]] = []
-    last_llm_time = -999.0
     llm_calls = 0
 
+    # 收集需要分析的批次
+    batches = []
+    frame_buffer: list[tuple[float, str]] = []
+    last_llm_time = -999.0
     for t_curr, p_curr, ratio, has_motion in motion_results:
         if not has_motion:
             continue
@@ -273,29 +275,37 @@ def analyze_video(
             continue
         if t_curr - last_llm_time < llm_min_interval:
             continue
-
         last_llm_time = t_curr
-        llm_calls += 1
+        batches.append(list(frame_buffer))
 
-        frames_b64 = [encode_frame(p) for _, p in frame_buffer]
-        result = call_mimo(frames_b64)
+    # 并行调用（同时 3 个）
+    import concurrent.futures
+    def _analyze_batch(batch):
+        frames_b64 = [encode_frame(p) for _, p in batch]
+        return call_mimo(frames_b64)
 
-        if result:
-            result["timestamp"] = t_curr
-            result["time_str"] = f"{int(t_curr) // 60}:{int(t_curr) % 60:02d}"
-            result["motion_ratio"] = round(ratio, 4)
-            timeline.append(result)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(_analyze_batch, b) for b in batches]
+        for future, batch in zip(futures, batches):
+            result = future.result()
+            llm_calls += 1
+            if result:
+                t_curr = batch[-1][0]
+                result["timestamp"] = t_curr
+                result["time_str"] = f"{int(t_curr) // 60}:{int(t_curr) % 60:02d}"
+                result["motion_ratio"] = 0.0
+                timeline.append(result)
+                if result.get("alert"):
+                    alerts.append(result)
+                intervention = intervention_mgr.check(
+                    result.get("behavior", ""),
+                    result.get("alert_level", "info"),
+                    t_curr,
+                )
+                if intervention:
+                    result["intervention"] = intervention
 
-            if result.get("alert"):
-                alerts.append(result)
-
-            intervention = intervention_mgr.check(
-                result.get("behavior", ""),
-                result.get("alert_level", "info"),
-                t_curr,
-            )
-            if intervention:
-                result["intervention"] = intervention
+    timeline.sort(key=lambda x: x.get("timestamp", 0))
 
     t_llm = time.perf_counter() - t_start - t_extract - t_motion
 
