@@ -1,13 +1,19 @@
-"""健康档案接口：档案读取、记录/模块/体重 CRUD、AI 分析刷新。"""
+"""健康档案接口：档案读取、记录/模块/体重 CRUD、AI 分析刷新。
+全部要求登录 + 归属校验（云端同学表结构文档第 2/3 条：按记录 ID 操作也要反查宠物归属，
+无权与不存在统一 404）。
+"""
 from datetime import date as date_cls
 
+from urllib.parse import quote
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from .. import auth
+from .. import auth, models
 from ..services import quota
-from ..models import HealthModule, HealthProfile, HealthRecord, Pet, WeightEntry, uid
+from ..models import AiHistoryItem, HealthModule, HealthProfile, HealthRecord, Pet, WeightEntry, uid
 from ..schemas import (
     HealthInsightOut,
     HealthModuleIn,
@@ -19,8 +25,10 @@ from ..schemas import (
     WeightEntryIn,
     WeightEntryOut,
 )
-from ..services.health_calc import build_profile, record_out, sync_pet_weight
+from ..services.export_pdf import build_health_pdf
+from ..services.health_calc import build_profile, record_out, sync_pet_weight, trim_history
 from ..services.insight import InsightInput, generate_insight
+from ..services.ownership import get_owned_pet
 
 router = APIRouter()
 
@@ -32,17 +40,14 @@ def _today() -> str:
     return date_cls.today().isoformat()
 
 
-def _get_pet_or_404(db: Session, pet_id: str) -> Pet:
-    pet = db.get(Pet, pet_id)
-    if pet is None:
-        raise HTTPException(404, "pet not found")
-    return pet
-
-
 # ---------------------------------------------------------------- 档案读取
 @router.get("/pets/{pet_id}/health-profile", response_model=HealthProfileOut)
-def get_health_profile(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def get_health_profile(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     profile = build_profile(db, pet_id)
     if profile is None:
         raise HTTPException(404, "health profile not found")
@@ -51,8 +56,13 @@ def get_health_profile(pet_id: str, db: Session = Depends(get_db)):
 
 # ---------------------------------------------------------------- 记录 CRUD
 @router.post("/pets/{pet_id}/health-records", response_model=HealthRecordOut)
-def create_record(pet_id: str, body: HealthRecordIn, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def create_record(
+    pet_id: str,
+    body: HealthRecordIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     if not body.module_id:
         raise HTTPException(422, "moduleId is required")
     rec = HealthRecord(
@@ -74,10 +84,16 @@ def create_record(pet_id: str, body: HealthRecordIn, db: Session = Depends(get_d
 
 
 @router.patch("/health-records/{record_id}", response_model=HealthRecordOut)
-def update_record(record_id: str, body: HealthRecordPatch, db: Session = Depends(get_db)):
+def update_record(
+    record_id: str,
+    body: HealthRecordPatch,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
     rec = db.get(HealthRecord, record_id)
     if rec is None:
         raise HTTPException(404, "record not found")
+    get_owned_pet(db, user, rec.pet_id)  # 反查归属，防横向越权
     # moduleId / kind 不可改（与前端 store 契约一致）
     data = body.model_dump(exclude_unset=True)
     for key, value in data.items():
@@ -87,10 +103,15 @@ def update_record(record_id: str, body: HealthRecordPatch, db: Session = Depends
 
 
 @router.delete("/health-records/{record_id}")
-def delete_record(record_id: str, db: Session = Depends(get_db)):
+def delete_record(
+    record_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
     rec = db.get(HealthRecord, record_id)
     if rec is None:
         raise HTTPException(404, "record not found")
+    get_owned_pet(db, user, rec.pet_id)
     db.delete(rec)
     db.commit()
     return {"ok": True}
@@ -98,8 +119,13 @@ def delete_record(record_id: str, db: Session = Depends(get_db)):
 
 # ---------------------------------------------------------------- 自定义模块
 @router.post("/pets/{pet_id}/health-modules", response_model=HealthModuleOut)
-def create_module(pet_id: str, body: HealthModuleIn, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def create_module(
+    pet_id: str,
+    body: HealthModuleIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     max_order = (
         db.query(HealthModule.sort_order).filter_by(pet_id=pet_id).order_by(HealthModule.sort_order.desc()).first()
     )
@@ -125,7 +151,13 @@ def create_module(pet_id: str, body: HealthModuleIn, db: Session = Depends(get_d
 
 
 @router.delete("/pets/{pet_id}/health-modules/{module_id}")
-def delete_module(pet_id: str, module_id: str, db: Session = Depends(get_db)):
+def delete_module(
+    pet_id: str,
+    module_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     mod = db.query(HealthModule).filter_by(pet_id=pet_id, id=module_id).first()
     if mod is None:
         raise HTTPException(404, "module not found")
@@ -147,14 +179,23 @@ def _weight_out_list(db: Session, pet_id: str) -> list[WeightEntryOut]:
 
 
 @router.get("/pets/{pet_id}/weights", response_model=list[WeightEntryOut])
-def list_weights(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def list_weights(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     return _weight_out_list(db, pet_id)
 
 
 @router.post("/pets/{pet_id}/weights", response_model=WeightEntryOut)
-def add_weight(pet_id: str, body: WeightEntryIn, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def add_weight(
+    pet_id: str,
+    body: WeightEntryIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     existing = db.query(WeightEntry).filter_by(pet_id=pet_id, date=body.date).first()
     if existing:
         existing.kg = body.kg
@@ -168,7 +209,14 @@ def add_weight(pet_id: str, body: WeightEntryIn, db: Session = Depends(get_db)):
 
 
 @router.patch("/pets/{pet_id}/weights/{weight_date}", response_model=WeightEntryOut)
-def update_weight(pet_id: str, weight_date: str, body: WeightEntryIn, db: Session = Depends(get_db)):
+def update_weight(
+    pet_id: str,
+    weight_date: str,
+    body: WeightEntryIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     row = db.query(WeightEntry).filter_by(pet_id=pet_id, date=weight_date).first()
     if row is None:
         raise HTTPException(404, "weight entry not found")
@@ -186,7 +234,13 @@ def update_weight(pet_id: str, weight_date: str, body: WeightEntryIn, db: Sessio
 
 
 @router.delete("/pets/{pet_id}/weights/{weight_date}")
-def delete_weight(pet_id: str, weight_date: str, db: Session = Depends(get_db)):
+def delete_weight(
+    pet_id: str,
+    weight_date: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     row = db.query(WeightEntry).filter_by(pet_id=pet_id, date=weight_date).first()
     if row is None:
         raise HTTPException(404, "weight entry not found")
@@ -206,6 +260,29 @@ def _trim_weights(db: Session, pet_id: str) -> None:
         db.delete(stale)
 
 
+# ---------------------------------------------------------------- 导出
+@router.get("/pets/{pet_id}/export")
+def export_health_pdf(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """一键导出健康档案 PDF（浏览器直接下载）。"""
+    pet = get_owned_pet(db, user, pet_id)
+    profile = db.get(HealthProfile, pet_id)
+    weights = db.query(WeightEntry).filter_by(pet_id=pet_id).order_by(WeightEntry.date).all()
+    records = db.query(HealthRecord).filter_by(pet_id=pet_id).all()
+    if profile is None:
+        raise HTTPException(404, "health profile not found")
+    pdf_bytes = build_health_pdf(pet, profile, weights, list(records))
+    filename = f"PetLog-健康档案-{pet.name}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"},
+    )
+
+
 # ---------------------------------------------------------------- AI 分析
 def _insight_out(profile: HealthProfile) -> HealthInsightOut | None:
     if not profile.insight:
@@ -218,8 +295,12 @@ def _insight_out(profile: HealthProfile) -> HealthInsightOut | None:
 
 
 @router.get("/pets/{pet_id}/insight", response_model=HealthInsightOut)
-def get_insight(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def get_insight(
+    pet_id: str,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    get_owned_pet(db, user, pet_id)
     profile = db.get(HealthProfile, pet_id)
     out = _insight_out(profile) if profile else None
     if out is None:
@@ -231,16 +312,16 @@ def get_insight(pet_id: str, db: Session = Depends(get_db)):
 def refresh_insight(
     pet_id: str,
     db: Session = Depends(get_db),
-    user=Depends(auth.get_optional_user),
+    user: models.User = Depends(auth.get_current_user),
 ):
     """显式重新生成 AI 分析（不随数据变更自动重算，与前端契约一致）。
     受每日配额保护（服务端代理模式的成本闸门）。"""
-    pet = _get_pet_or_404(db, pet_id)
+    pet = get_owned_pet(db, user, pet_id)
     profile = db.get(HealthProfile, pet_id)
     if profile is None:
         raise HTTPException(404, "health profile not found")
 
-    # 配额：登录按人计，未登录走匿名桶；超限 429。先查后记，生成失败不扣次
+    # 配额：按登录账号计；超限 429。先查后记，生成失败不扣次
     user_key, is_test = quota.quota_of(user)
     quota.ensure_available(db, user_key, "insight", is_test)
 
@@ -254,6 +335,16 @@ def refresh_insight(
     )
     insight = generate_insight(inp)
     profile.insight = insight
+    # 分析历史留痕（最新在前，裁到 20 条），供「历史分析 / 两条对比」使用
+    db.add(
+        AiHistoryItem(
+            pet_id=pet_id,
+            kind="insight",
+            payload=insight,
+            generated_at=insight["generatedAt"],
+        )
+    )
+    trim_history(db, pet_id)
     quota.record_usage(db, user_key, "insight")
     db.commit()
     return _insight_out(profile)

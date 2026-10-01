@@ -15,6 +15,14 @@ os.environ["AI_PROVIDER"] = "mock"
 # 测试不读本地 .env 的真实 SMTP（.env 不覆盖已存在的环境变量；发信测试用 monkeypatch）
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_AUTH_CODE"] = ""
+# 同理不读真实米家云凭据：测试永远走本地 mock 控制，绝不碰真机
+os.environ["XIAOMI_USER"] = ""
+os.environ["XIAOMI_PASS"] = ""
+os.environ["XIAOMI_AC_DID"] = ""
+os.environ["XIAOMI_SENSOR_DID"] = ""
+# AI 也绝不触外网：测试只走规则/mock（LLM 测试用 monkeypatch 拦截 _chat）
+os.environ["DEEPSEEK_API_KEY"] = ""
+os.environ["CLIMATE_AI"] = "rule"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
 
@@ -44,6 +52,23 @@ def _reset_ratelimit_state():
     ratelimit._email_codes.clear()
     mailer._codes.clear()
     mailer._attempts.clear()
+
+
+@pytest.fixture()
+def demo_headers(client):
+    """演示账号（cola/doudou 归属它）登录后的请求头。"""
+    res = client.post(
+        "/api/auth/login", json={"email": "demo@petlog.app", "password": "petlog123"}
+    )
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}
+
+
+def login_headers(client, email: str, password: str = "petlog123") -> dict:
+    """任意账号登录取请求头。"""
+    res = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert res.status_code == 200, res.text
+    return {"Authorization": f"Bearer {res.json()['token']}"}
 
 
 @pytest.fixture()

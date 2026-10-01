@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,8 +34,53 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # pbkdf2_sha256$iters$salt$hash
     name: Mapped[str] = mapped_column(String(80), default="")
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 头像：图标名 / emoji，或用户上传后的 data URI / 图片 URL（故用 Text 不限长）
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
+    # App 消息推送偏好：总开关 + 免打扰时段（24 小时制 HH:mm，允许跨零点）。
+    # 用三个专列而非 JSON：dnd_start/dnd_end 是可校验的时间，不是显示字符串。
+    push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    dnd_start: Mapped[str] = mapped_column(String(5), default="23:00")
+    dnd_end: Mapped[str] = mapped_column(String(5), default="07:00")
+
+
+class Device(Base):
+    """账号绑定的设备（摄像头 / 空调伴侣 / 温湿度计）。
+    (provider, provider_device_id) 全局唯一：同一真实设备不能被重复绑定。
+    provider_device_id 用设备平台的稳定标识（如米家 did），不能用会漂移的 IP。"""
+
+    __tablename__ = "devices"
+    __table_args__ = (UniqueConstraint("provider", "provider_device_id", name="uq_device_provider_did"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("dev"))
+    owner_user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    provider: Mapped[str] = mapped_column(String(20), default="xiaomi")  # xiaomi | rtsp | generic
+    provider_device_id: Mapped[str] = mapped_column(String(80))
+    device_type: Mapped[str] = mapped_column(String(20))  # camera | ac_partner | sensor
+    display_name: Mapped[str] = mapped_column(String(80), default="")
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
+class PetDeviceBinding(Base):
+    """宠物 ↔ 设备绑定。一台设备可关联多只宠物（联合唯一防重复绑定）。"""
+
+    __tablename__ = "pet_device_bindings"
+    __table_args__ = (UniqueConstraint("pet_id", "device_id", name="uq_pet_device"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    device_id: Mapped[str] = mapped_column(String(40), ForeignKey("devices.id"), index=True)
+
+
+class Feedback(Base):
+    """用户反馈（帮助与反馈提交落库）。"""
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("fb"))
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    content: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO
 
 
 class AiUsage(Base):
@@ -54,13 +100,19 @@ class Pet(Base):
     __tablename__ = "pets"
 
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("pet"))
+    # 归属账号（数据隔离）：新宠物一律取登录身份，不信客户端传值；
+    # 可空仅为旧库迁移兼容（迁移脚本回填演示宠物），归属校验对 NULL 一律 404
+    user_id: Mapped[str | None] = mapped_column(
+        String(40), ForeignKey("users.id"), index=True, nullable=True
+    )
     name: Mapped[str] = mapped_column(String(80))
     species: Mapped[str] = mapped_column(String(10))  # cat | dog
     breed: Mapped[str] = mapped_column(String(80))
     sex: Mapped[str] = mapped_column(String(10))  # male | female
     age_years: Mapped[float] = mapped_column(Float)
     weight_kg: Mapped[float] = mapped_column(Float)
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 同 User.avatar：图标名 / emoji / 上传后的图片 URI
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     neutered: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # None=未知
 
 
@@ -114,6 +166,18 @@ class WeightEntry(Base):
     kg: Mapped[float] = mapped_column(Float)
 
 
+class AiHistoryItem(Base):
+    """AI 分析历史（健康分析 / 健康周报统一快照，payload 与前端同构 camelCase）。"""
+
+    __tablename__ = "ai_history_items"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("ah"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # insight | weeklyReport
+    payload: Mapped[dict] = mapped_column(JSON)  # HealthInsight / AiWeeklyReport
+    generated_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
 class Alert(Base):
     __tablename__ = "alerts"
 
@@ -136,6 +200,8 @@ class TimelineEvent(Base):
     type: Mapped[str] = mapped_column(String(20))  # BehaviorType
     icon: Mapped[str] = mapped_column(String(10))
     act: Mapped[str] = mapped_column(String(120))
+    # ai=行为识别自动记录（主路径）；manual=用户手动补记
+    source: Mapped[str] = mapped_column(String(10), default="ai")
 
 
 class CareStatus(Base):
@@ -176,3 +242,4 @@ class Environment(Base):
     humidity: Mapped[float] = mapped_column(Float, default=55)
     note: Mapped[str] = mapped_column(String(200), default="")
     ac_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    purifier_on: Mapped[bool] = mapped_column(Boolean, default=False)

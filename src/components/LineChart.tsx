@@ -1,7 +1,6 @@
 /**
- * 轻量折线图：零依赖，用绝对定位的圆点 + 旋转的线段连接相邻点绘制。
+ * 轻量折线图：用绝对定位的圆点 + 旋转的线段连接相邻点绘制，曲线下方铺陶土渐变面积。
  * 适配 web / iOS / Android。点按图表选中最近的点，顶部气泡显示数值。
- * 之所以不引入 svg 依赖：与全站「纯 RN + emoji」的零依赖风格保持一致。
  */
 import React, { useState } from 'react';
 import {
@@ -11,6 +10,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 import { colors, radius } from '../theme';
 
 export interface LinePoint {
@@ -27,7 +27,7 @@ export function LineChart({
   data,
   height = 150,
   unit = '',
-  color = colors.accent,
+  color = colors.brand,
 }: {
   data: LinePoint[];
   height?: number;
@@ -81,6 +81,29 @@ export function LineChart({
       >
         {width > 0 && n > 0 ? (
           <>
+            {/* 曲线下方渐变面积 */}
+            {n >= 2 ? (
+              <Svg
+                width={width}
+                height={height}
+                style={StyleSheet.absoluteFill as object}
+                viewBox={`0 0 ${width} ${height}`}
+              >
+                <Defs>
+                  <LinearGradient id="areaFill" x1="0" y1="0" x2="0" y2="1">
+                    <Stop offset="0" stopColor={color} stopOpacity="0.28" />
+                    <Stop offset="1" stopColor={color} stopOpacity="0.02" />
+                  </LinearGradient>
+                </Defs>
+                <Path
+                  d={`${data
+                    .map((d, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(values[i])}`)
+                    .join(' ')} L ${xAt(n - 1)} ${height - PAD_BOTTOM} L ${xAt(0)} ${height - PAD_BOTTOM} Z`}
+                  fill="url(#areaFill)"
+                />
+              </Svg>
+            ) : null}
+
             {/* 连接线段 */}
             {data.slice(0, -1).map((_, i) => {
               const x1 = xAt(i);
@@ -119,7 +142,7 @@ export function LineChart({
                     width: on ? DOT : DOT - 2,
                     height: on ? DOT : DOT - 2,
                     borderRadius: DOT,
-                    backgroundColor: on ? color : '#fff',
+                    backgroundColor: on ? color : colors.card,
                     borderWidth: 2,
                     borderColor: color,
                   }}
@@ -170,7 +193,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     paddingVertical: 4,
   },
-  tipVal: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  tipVal: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   tipLabel: { color: 'rgba(255,255,255,.75)', fontSize: 9 },
   axis: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 6 },
   axisText: { fontSize: 11, color: colors.ink3 },

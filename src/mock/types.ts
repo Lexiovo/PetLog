@@ -12,7 +12,7 @@ export interface Pet {
   sex: 'male' | 'female';
   ageYears: number;
   weightKg: number;
-  avatar: string; // emoji 占位，后端为头像 URL
+  avatar: string; // Icon 图标名（历史字段名保留），后端为头像 URL
   /** 绝育状态：true 已绝育 / false 未绝育 / undefined 未知（旧数据）。 */
   neutered?: boolean;
 }
@@ -20,7 +20,7 @@ export interface Pet {
 export type BehaviorType = 'rest' | 'play' | 'eat' | 'drink' | 'toilet' | 'active';
 
 export interface PetStatus {
-  emoji: string;
+  emoji: string; // Icon 图标名（历史字段名保留）
   label: string; // 如「休息中」
   behavior: BehaviorType;
   source: string; // 「AI 行为识别」
@@ -42,13 +42,34 @@ export interface TimelineEvent {
   type: BehaviorType;
   icon: string;
   act: string;
+  /** 来源：ai = 行为识别自动记录（主路径）；manual = 用户手动补记。旧数据缺省视作 ai。 */
+  source?: 'ai' | 'manual';
+}
+
+/** App 消息推送偏好（免打扰时段 24 小时制 HH:mm）。 */
+export interface PushSettings {
+  enabled: boolean;
+  dndStart: string;
+  dndEnd: string;
+}
+
+/** 空气质量读数（米家空气净化器；无设备时字段为 null）。 */
+export interface AirQuality {
+  pm25?: number | null;
+  co2?: number | null;
+  tvoc?: number | null;
+  hcho?: number | null;
+  filterLife?: number | null;
 }
 
 export interface Environment {
   tempC: number;
   humidity: number;
-  note: string;
+  /** 已废弃：不再在界面上展示体感/联动说明文案。保留字段以兼容后端返回。 */
+  note?: string;
   acOn: boolean;
+  purifierOn: boolean;
+  airQuality?: AirQuality | null;
 }
 
 export interface SootheOption {
@@ -64,6 +85,20 @@ export interface CameraFeed {
   online: boolean;
 }
 
+/**
+ * 账号绑定的设备（对齐后端 devices 表 DeviceOut）。
+ * camera 类型设备的 providerDeviceId 存播放地址（go2rtc 输出的 HLS/MJPEG 地址）。
+ */
+export interface Device {
+  id: string;
+  provider: string; // xiaomi | rtsp | generic
+  providerDeviceId: string; // 米家 did / RTSP 流地址 / HLS 播放地址
+  deviceType: 'camera' | 'ac_partner' | 'sensor' | 'purifier';
+  displayName: string;
+  createdAt: string;
+  boundPetCount: number;
+}
+
 export interface Vlog {
   id: string;
   title: string;
@@ -71,7 +106,7 @@ export interface Vlog {
   durationSec: number;
   desc?: string;
   pushed: boolean;
-  cover: string; // emoji 占位
+  cover: string; // Icon 图标名占位
   featured?: boolean;
 }
 
@@ -136,10 +171,17 @@ export interface HealthInsight {
   source: 'mock' | 'deepseek';
 }
 
+/** AI 分析历史条目（统一快照信封：健康分析 / 健康周报）。 */
+export type AiHistoryItem =
+  | { id: string; kind: 'insight'; generatedAt: string; payload: HealthInsight }
+  | { id: string; kind: 'weeklyReport'; generatedAt: string; payload: AiWeeklyReport };
+
 export interface HealthProfile {
   petId: string;
   /** AI 分析结果；null = 尚未生成（显示生成 CTA）。 */
   insight: HealthInsight | null;
+  /** AI 分析历史（最新在前，最多 20 条）。 */
+  history: AiHistoryItem[];
   weightLog: WeightEntry[]; // 真实体重历史，折线图读取时归一化算高度
   modules: HealthModule[];
   records: HealthRecord[]; // 各模块记录，detail 由此计算
@@ -147,7 +189,7 @@ export interface HealthProfile {
 
 export interface HealthModule {
   id: string;
-  emoji: string;
+  emoji: string; // Icon 图标名（历史字段名保留）
   title: string;
   detail: string;
   custom?: boolean; // 用户自定义模块，可删除
@@ -158,7 +200,7 @@ export interface UserProfile {
   id: string;
   email: string;
   name: string;
-  avatar: string; // emoji 占位，后端为头像 URL
+  avatar: string; // Icon 图标名（历史字段名保留），后端为头像 URL
 }
 
 /** 登录入参。 */
@@ -183,6 +225,40 @@ export interface ResetPasswordInput {
 }
 
 /** 发送验证码入参。scene: register 注册 / reset 找回密码。 */
+/** AI 问诊结果。 */
+export interface AiConsultResult {
+  summary: string;
+  urgency: 'low' | 'medium' | 'high';
+  seeVet: boolean;
+  homeCare: string[];
+  warning: string;
+}
+
+/** AI 视觉识别结果。mode 是模型**识别出**的类别（不再是入参），据此决定要不要给 Bristol 分。 */
+export interface AiVisionResult {
+  mode: 'poop' | 'food' | 'body';
+  verdict: string;
+  score?: number | null; // 仅便便类给出 1-5
+  advice: string;
+  detail: string;
+}
+
+/** AI 健康周报。 */
+export interface AiWeeklyReport {
+  title: string;
+  body: string;
+  highlights: string[];
+  stars: number; // 1-5 本周健康指数
+}
+
+/** AI 告警解读。 */
+export interface AiAlertExplanation {
+  cause: string;
+  severity: 'low' | 'medium' | 'high';
+  action: string;
+  isUrgent: boolean;
+}
+
 export interface SendCodeInput {
   email: string;
   scene: 'register' | 'reset';
@@ -199,6 +275,8 @@ export interface SettingRow {
   icon: string;
   label: string;
   value?: string;
+  /** nav=点击进下一级（默认）；switch=行内开关，可直接交互。 */
+  kind?: 'nav' | 'switch';
 }
 
 export interface SettingGroup {

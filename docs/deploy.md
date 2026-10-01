@@ -31,16 +31,16 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./petlog.db` | MySQL：`mysql+pymysql://user:pass@host:3306/petlog?charset=utf8mb4` |
-| `AI_PROVIDER` | `mock` | mock / deepseek |
-| `DEEPSEEK_API_KEY` | 空 | 仅后端持有，不进前端 bundle |
+| `DATABASE_URL` | `sqlite:////app/data/petlog.db` | **已定：SQLite + 挂载磁盘**（MySQL 成本高放弃）。路径必须落在磁盘挂载点（如 `/app/data/`），放容器内重建即丢；未来上 MySQL 只改此 URL |
+| `AI_PROVIDER` | `mock` | mock（规则引擎）/ deepseek（LLM，已接 MiMo）；生产填 deepseek |
+| `DEEPSEEK_API_KEY` | 空 | **已就绪：小米内部 MiMo**（`xiaomi/mimo-v2.6-pro`，base `https://llm-gateway.example.internal/v1`，OpenAI 兼容 chat/completions 实测通过）。Key 仅后端持有不进 bundle，问过网关同学/网关同学取 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
 | `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | ~~Home Assistant~~（方案 C 已弃用，保留不影响运行） |
 | `XIAOMI_USER` / `XIAOMI_PASS` | 空 | 米家云演示账号（方案 C，真实控制米家设备） |
 | `XIAOMI_SERVER` | `cn` | 小米云区域 |
 | `XIAOMI_AC_DID` | 空 | 空调伴侣 did（`python -m scripts.xiaomi_probe` 查询） |
-| `XIAOMI_SENSOR_DID` | 空 | 温湿度计 did（可选，AI 巡检真实读数） |
+| `XIAOMI_SENSOR_DID` | 空 | 传感器 did（可选）：温湿度计/空气净化器均可（siid/piid 按 model 自动映射，如 xiaomi.airp.ua3 已验证） |
 | `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
 | `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
 | `JWT_SECRET` | `dev-secret-REDACTED` | **邮箱登录 JWT 签名密钥，生产必须覆盖**（泄漏 = 可伪造登录态） |
@@ -71,14 +71,16 @@ open http://localhost:8080              # 档案页应显示后端种子数据
    ```
 3. **创建应用**：api 与 web 各建一个（或按平台规范一个应用两个组件）
 4. **配置环境变量**：api 配上表变量（生产 `AI_PROVIDER=deepseek` 时务必配 key）；web 配 `EXPO_PUBLIC_API_BASE_URL` 为 api 的内网访问地址
-5. **存储**：生产建议 MySQL（平台申请实例）→ `DATABASE_URL` 指过去；SQLite 仅限单实例演示（容器重建数据会丢，除非挂 volume）
+5. **存储**：已定 SQLite + 挂载磁盘（云端同学申请磁盘）→ `DATABASE_URL=sqlite:////<磁盘挂载点>/petlog.db`；⚠️ 文件必须在挂载点上，容器重建不丢；SQLite 仅限单实例部署
 6. **健康检查**：api 配 `GET /api/health`
 7. **端口/域名**：按平台流程申请，记下 api 与 web 的最终访问地址
 8. **发布后验证**：手机 Expo Go / 浏览器打开 web 地址 → 控制台确认 data source 是 backend → 健康档案增删改一条记录 → 刷新仍在（数据已落库）
 
 ## 5. 已知注意点
 
-- **数据迁移**：首次连上新库时后端自动建表 + 种子（cola/doudou 演示数据）；正式用户数据接入后，种子逻辑检测到库非空即跳过
+- **数据迁移**：首次连上新库时后端自动建表 + 种子（cola/doudou 归演示账号）；升级已有库时后端启动自动补 `pets.user_id` 列并回填演示宠物（未知宠物留空并告警，人工核实归属）——**升级前先备份数据库**
+- **数据隔离**：全部宠物/健康/看护接口要求登录且按账号归属校验（越权统一 404）；账号数据互不可见
+- **设备绑定（第二批）**：`/api/devices` 管理账号自己的设备（camera/ac_partner/sensor），宠物↔设备绑定同账号校验、一台设备可绑多只宠物；**空调控制**要求账号绑定 ac_partner 或为测试账号；温湿度优先从绑定的传感器（小米温湿度计）经米家云读取
 - **CORS**：后端开发期放开全部来源；正式上线建议在 `backend/app/main.py` 把 `allow_origins` 收紧为 web 的实际域名
 - **SQLite → MySQL**：models.py 用标准 SQL 类型，切换只改 `DATABASE_URL`；无旧数据迁移需求（当前只有演示数据）
 - **分工边界**：云端 API 部署/网关策略以云端同学的云端任务为准，本手册的平台操作可与他合并为一次发布

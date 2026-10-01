@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>PetLog · 暖白 + 陶土珊瑚主题预览</title>
+<style>
+  /* ===== 图一色板：暖白 + 陶土珊瑚（唯一色源） ===== */
+  :root{
+    --bg:#FBF9F5;
+    --card:#FFFFFF;
+    --brand:#C86B4D;
+    --brand-deep:#A04C3F;
+    --brand-light:#D08A72;
+    --brand-soft:#F0DDD5;
+    --brand-tint:#F6E7E1;
+    --brand-line:#E9D0C8;
+    --ink:#23201D;
+    --ink-2:#8D8580;
+    --ink-3:#B8B3AE;
+    --neutral-soft:#F1ECE7;
+    --line:#EDE7E2;
+    --media:#2D2822;
+    --ok:#10B981;          /* 仅极小面积语义状态小圆点 */
+    --shadow:0 6px 20px rgba(91,70,54,.06);
+    --shadow-lg:0 14px 40px rgba(91,70,54,.12);
+    --sans:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+    --serif:Georgia,"Songti SC","Noto Serif SC",serif;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{
+    background:var(--bg);
+    font-family:var(--sans);
+    color:var(--ink);
+    padding:36px 28px 48px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .board-head{max-width:1720px;margin:0 auto 26px;padding:0 6px;}
+  .board-head h1{font-family:var(--serif);font-size:30px;font-weight:800;letter-spacing:-.4px;color:var(--ink);}
+  .board-head h1 span{color:var(--brand);}
+  .board-head p{margin-top:8px;font-size:13px;color:var(--ink-2);line-height:1.7;}
+  .swatches{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;}
+  .sw{display:flex;align-items:center;gap:7px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:5px 11px 5px 5px;font-size:11px;color:var(--ink-2);}
+  .sw i{width:18px;height:18px;border-radius:50%;display:block;border:1px solid rgba(45,40,34,.08);}
+
+  .rail{display:flex;gap:26px;justify-content:center;align-items:flex-start;flex-wrap:wrap;max-width:1720px;margin:0 auto;}
+
+  /* ===== 手机框 ===== */
+  .phone{
+    width:378px;flex:0 0 378px;
+    background:var(--bg);
+    border-radius:42px;
+    border:1px solid var(--line);
+    box-shadow:var(--shadow-lg);
+    overflow:hidden;
+    position:relative;
+  }
+  .phone-tag{
+    text-align:center;font-size:12px;font-weight:700;color:var(--ink-2);
+    margin:0 0 12px;letter-spacing:.4px;
+  }
+  .phone-tag b{color:var(--brand);font-weight:800;}
+  .screen{height:812px;overflow:hidden;display:flex;flex-direction:column;position:relative;}
+
+  /* 状态栏 */
+  .statusbar{
+    display:flex;justify-content:space-between;align-items:center;
+    padding:14px 24px 6px;font-size:13px;font-weight:700;color:var(--ink);
+  }
+  .statusbar .icons{display:flex;gap:5px;align-items:center;}
+  .statusbar .icons svg{display:block;}
+
+  /* 滚动区 */
+  .body{flex:1;overflow:hidden;padding:0 18px 12px;}
+
+  /* ===== 头部：品牌行 + 宠物行 ===== */
+  .brandrow{display:flex;align-items:center;justify-content:space-between;padding:12px 18px 0;}
+  .brandleft{display:flex;align-items:center;gap:9px;}
+  .catmark{width:32px;height:32px;flex:0 0 32px;}
+  .brandname{font-size:20px;font-weight:800;letter-spacing:-.3px;color:var(--ink);line-height:1.1;}
+  .brandtag{font-size:11px;color:var(--ink-2);margin-top:1px;}
+  .brandright{display:flex;align-items:center;gap:9px;}
+  .petpill{
+    display:flex;align-items:center;gap:5px;background:var(--neutral-soft);
+    border:1px solid var(--line);border-radius:999px;padding:4px 8px 4px 4px;
+  }
+  .pillava{width:28px;height:28px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;}
+  .iconbtn{
+    width:38px;height:38px;border-radius:50%;background:var(--brand-soft);
+    display:grid;place-items:center;position:relative;border:1px solid var(--brand-line);
+  }
+  .iconbtn .unread{position:absolute;top:6px;right:7px;width:8px;height:8px;border-radius:50%;background:var(--brand);border:2px solid var(--bg);}
+
+  .petrow{display:flex;align-items:flex-start;gap:10px;padding:16px 18px 4px;}
+  .petava{width:56px;height:56px;border-radius:50%;background:var(--brand-soft);border:3px solid var(--card);flex:0 0 56px;display:grid;place-items:center;}
+  .petname{font-size:24px;font-weight:800;letter-spacing:-.4px;color:var(--ink);line-height:1.15;}
+  .petmeta{font-size:12px;color:var(--ink-2);margin-top:3px;}
+  .petdeco{margin-left:auto;text-align:right;padding-top:2px;}
+  .handnote{font-family:var(--serif);font-size:13px;color:var(--ink-2);line-height:1.5;font-style:italic;}
+
+  /* ===== 摄像头深色媒体区 ===== */
+  .live{
+    background:var(--media);border-radius:22px;padding:14px 14px 16px;position:relative;
+    margin:12px 0 12px;
+  }
+  .live-top{display:flex;justify-content:space-between;align-items:center;}
+  .cam-label{display:flex;align-items:center;gap:6px;font-size:11px;color:#FFFFFF;font-weight:600;}
+  .live-badge{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.16);border-radius:999px;padding:4px 11px;}
+  .live-badge .dot{width:7px;height:7px;border-radius:50%;background:var(--brand);}
+  .live-badge span{font-size:11px;font-weight:700;letter-spacing:1px;color:#FFFFFF;}
+  .live-center{display:flex;flex-direction:column;align-items:center;gap:12px;padding:30px 0 26px;}
+  .live-hint{font-size:13px;color:#FFFFFF;}
+  .live-ctrl{display:flex;justify-content:center;gap:26px;}
+  .cambtn{width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.16);display:grid;place-items:center;position:relative;}
+  .cambtn span{position:absolute;bottom:-17px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:600;color:#FFFFFF;white-space:nowrap;}
+  .live-ctrl{margin-bottom:18px;}
+
+  /* ===== 卡片 ===== */
+  .card{background:var(--card);border-radius:22px;padding:16px;margin-bottom:12px;box-shadow:var(--shadow);}
+  .card.peach{background:var(--brand-tint);box-shadow:none;}
+  .card.sand{background:var(--neutral-soft);box-shadow:none;}
+
+  .sec{display:flex;align-items:center;justify-content:space-between;margin:4px 2px 10px;}
+  .sec-l{display:flex;align-items:center;gap:8px;}
+  .sec-title{font-size:18px;font-weight:800;letter-spacing:-.2px;color:var(--ink);}
+  .sec-more{font-size:13px;color:var(--ink-3);}
+  .sec-more.link{color:var(--brand-deep);font-weight:700;}
+  .squiggle{opacity:.75;}
+
+  .statusrow{display:flex;align-items:center;gap:13px;}
+  .status-em{width:44px;height:44px;border-radius:14px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 44px;}
+  .status-label{font-size:16px;font-weight:700;color:var(--ink);}
+  .status-sub{font-size:12px;color:var(--ink-3);margin-top:3px;}
+
+  /* 告警 */
+  .alert{display:flex;gap:11px;padding:11px 0;}
+  .alert + .alert{border-top:1px solid var(--brand-line);}
+  .alert-ic{width:34px;height:34px;border-radius:11px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 34px;}
+  .alert-t{font-size:14px;font-weight:700;color:var(--ink);line-height:1.35;}
+  .alert-d{font-size:12px;color:var(--ink-2);margin-top:3px;line-height:1.45;}
+  .alert-acts{display:flex;gap:8px;margin-top:9px;}
+  .btn-primary{background:var(--brand);color:#FFFFFF;font-size:11px;font-weight:700;border-radius:999px;padding:7px 14px;display:inline-flex;align-items:center;gap:5px;}
+  .btn-ghost{background:var(--card);color:var(--ink-2);font-size:11px;font-weight:700;border-radius:999px;padding:7px 14px;border:1px solid var(--line);}
+
+  /* 远程安抚 */
+  .soothe{display:flex;gap:10px;}
+  .soothe-btn{flex:1;background:var(--neutral-soft);border-radius:16px;padding:13px 6px;display:flex;flex-direction:column;align-items:center;gap:7px;}
+  .soothe-btn.on{background:var(--brand-soft);}
+  .soothe-btn span{font-size:11px;font-weight:600;color:var(--ink-2);}
+  .soothe-btn.on span{color:var(--brand-deep);font-weight:700;}
+
+  /* 环境 */
+  .env{display:flex;align-items:center;gap:12px;}
+  .env-ic{width:38px;height:38px;border-radius:12px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 38px;}
+  .env-t{font-size:14px;font-weight:700;color:var(--ink);}
+  .env-s{font-size:11px;color:var(--ink-2);margin-top:2px;}
+  .switch{width:42px;height:24px;border-radius:999px;background:var(--brand);position:relative;flex:0 0 42px;}
+  .switch i{position:absolute;top:3px;left:21px;width:18px;height:18px;border-radius:50%;background:#FFFFFF;}
+  .switch.off{background:var(--neutral-soft);}
+  .switch.off i{left:3px;background:var(--card);border:1px solid var(--line);}
+
+  /* ===== 档案页 ===== */
+  .titlehead{display:flex;align-items:flex-start;justify-content:space-between;padding:14px 18px 2px;}
+  .titlehead h2{font-family:var(--serif);font-size:30px;font-weight:800;letter-spacing:-.6px;color:var(--ink);line-height:1.1;}
+  .titlehead .mark{width:44px;height:5px;border-radius:99px;background:var(--brand);margin-top:8px;}
+  .titlehead .sub{font-size:12px;color:var(--ink-2);margin-top:8px;}
+  .exportbtn{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:8px 13px;font-size:12px;font-weight:700;color:var(--ink);}
+
+  .profile{display:flex;gap:13px;align-items:center;}
+  .profile .ava-wrap{position:relative;flex:0 0 80px;}
+  .profile .ava{width:80px;height:80px;border-radius:22px;background:var(--brand-soft);display:grid;place-items:center;}
+  .profile .ava-dot{position:absolute;right:-2px;bottom:-2px;width:15px;height:15px;border-radius:50%;background:var(--ok);border:2px solid var(--card);}
+  .profile .name-row{display:flex;align-items:baseline;gap:10px;}
+  .profile .pname{font-size:22px;font-weight:800;letter-spacing:-.4px;color:var(--ink);}
+  .profile .edit{font-size:12px;color:var(--brand-deep);font-weight:700;}
+  .profile .breed{font-size:12px;color:var(--ink-2);margin-top:3px;}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px;}
+  .chip{background:var(--neutral-soft);border-radius:999px;padding:5px 11px;font-size:11px;font-weight:700;color:var(--ink-2);}
+  .chip.peach{background:var(--brand-soft);color:var(--brand-deep);}
+
+  .insight-banner{display:flex;gap:11px;align-items:flex-start;}
+  .insight-banner .ic{width:32px;height:32px;border-radius:11px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 32px;}
+  .insight-banner .txt{font-size:13px;color:var(--ink);line-height:1.55;flex:1;}
+  .insight-banner .txt b{color:var(--brand-deep);font-weight:800;}
+  .insight-foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding-top:11px;border-top:1px solid var(--brand-line);}
+  .insight-foot .src{font-size:11px;color:var(--ink-3);}
+
+  /* 图表 */
+  .chart-head{display:flex;align-items:flex-start;justify-content:space-between;}
+  .chart-val{font-size:38px;font-weight:800;letter-spacing:-1px;color:var(--ink);line-height:1;}
+  .chart-val small{font-size:15px;font-weight:700;color:var(--ink-2);letter-spacing:0;margin-left:2px;}
+  .delta{display:inline-flex;align-items:center;gap:3px;background:var(--brand-soft);color:var(--brand-deep);font-size:11px;font-weight:800;border-radius:999px;padding:4px 9px;margin-left:8px;vertical-align:middle;}
+  .seg{display:flex;background:var(--neutral-soft);border-radius:999px;padding:3px;}
+  .seg span{font-size:11px;font-weight:700;color:var(--ink-2);padding:5px 12px;border-radius:999px;}
+  .seg span.on{background:var(--brand);color:#FFFFFF;}
+
+  .chart{margin-top:16px;}
+  .chart svg{display:block;width:100%;height:112px;}
+
+  /* 档案记录列表 */
+  .reclist{display:flex;flex-direction:column;}
+  .recrow{display:flex;align-items:center;gap:12px;padding:13px 0;}
+  .recrow + .recrow{border-top:1px solid var(--line);}
+  .recrow .ic{width:38px;height:38px;border-radius:12px;background:var(--neutral-soft);display:grid;place-items:center;flex:0 0 38px;}
+  .recrow .t{font-size:14px;font-weight:700;color:var(--ink);}
+  .recrow .d{font-size:11px;color:var(--ink-2);margin-top:2px;}
+  .recrow .badge{background:var(--brand-soft);color:var(--brand-deep);font-size:10px;font-weight:800;border-radius:999px;padding:3px 8px;margin-left:7px;}
+  .recrow .arrow{margin-left:auto;color:var(--ink-3);}
+
+  /* ===== Vlog 页 ===== */
+  .hero{
+    background:var(--media);border-radius:22px;height:168px;position:relative;overflow:hidden;
+    display:flex;flex-direction:column;justify-content:flex-end;padding:15px;margin-bottom:11px;
+  }
+  .hero .play{
+    position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:56px;height:56px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;
+  }
+  .hero .auto{position:absolute;top:13px;left:13px;background:rgba(255,255,255,.92);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:600;color:var(--ink);}
+  .hero .dur{position:absolute;top:13px;right:13px;background:rgba(45,40,34,.42);border-radius:999px;padding:4px 10px;font-size:11px;color:#FFFFFF;}
+  .hero .ht{font-size:16px;font-weight:700;color:#FFFFFF;}
+  .hero .hd{font-size:12px;color:#FFFFFF;opacity:.92;margin-top:4px;}
+
+  .vrow{display:flex;gap:12px;align-items:center;padding:10px 0;}
+  .vrow + .vrow{border-top:1px solid var(--line);}
+  .vthumb{width:78px;height:52px;border-radius:12px;background:var(--media);flex:0 0 78px;position:relative;display:grid;place-items:center;}
+  .vthumb .p{width:26px;height:26px;border-radius:50%;background:rgba(255,255,255,.92);display:grid;place-items:center;}
+  .vthumb .d{position:absolute;right:5px;bottom:5px;background:rgba(45,40,34,.55);border-radius:999px;padding:2px 6px;font-size:9px;color:#FFFFFF;}
+  .vt{font-size:14px;font-weight:700;color:var(--ink);}
+  .vd{font-size:11px;color:var(--ink-2);margin-top:3px;}
+
+  .note-card{background:var(--brand-tint);border-radius:20px;padding:13px;text-align:center;margin-bottom:11px;}
+  .note-card .h{font-family:var(--serif);font-size:15px;font-style:italic;color:var(--brand-deep);line-height:1.5;}
+
+  /* ===== 我的页 ===== */
+  .me-card{display:flex;gap:13px;align-items:center;}
+  .me-ava{width:58px;height:58px;border-radius:50%;background:var(--brand);display:grid;place-items:center;flex:0 0 58px;}
+  .me-name{font-size:18px;font-weight:800;color:var(--ink);}
+  .me-sub{font-size:12px;color:var(--ink-2);margin-top:3px;}
+  .me-link{font-size:12px;font-weight:700;color:var(--brand-deep);}
+
+  .petlist{display:flex;gap:10px;}
+  .petcard{flex:1;background:var(--neutral-soft);border-radius:16px;padding:13px 8px;display:flex;flex-direction:column;align-items:center;gap:8px;}
+  .petcard .a{width:48px;height:48px;border-radius:50%;background:var(--brand-soft);display:grid;place-items:center;}
+  .petcard .a.add{background:var(--card);border:1px dashed var(--brand-line);}
+  .petcard .n{font-size:12px;font-weight:700;color:var(--ink);}
+  .petcard .m{font-size:10px;color:var(--ink-2);}
+
+  .setrow{display:flex;align-items:center;gap:12px;padding:11px 0;}
+  .setrow + .setrow{border-top:1px solid var(--line);}
+  .setrow .ic{width:32px;height:32px;border-radius:10px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 32px;}
+  .setrow .t{font-size:14px;font-weight:600;color:var(--ink);}
+  .setrow .v{margin-left:auto;font-size:12px;color:var(--ink-3);}
+  .setrow .arrow{margin-left:8px;color:var(--ink-3);}
+
+  /* ===== 底部导航 ===== */
+  .tabbar{
+    display:flex;background:rgba(251,249,245,.9);border-top:1px solid var(--line);
+    padding:9px 6px 18px;
+  }
+  .tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;}
+  .tab span{font-size:10px;font-weight:600;color:var(--ink-3);}
+  .tab.on span{color:var(--brand);font-weight:800;}
+</style>
+</head>
+<body>
+
+<div class="board-head">
+  <h1>PetLog · 暖白 <span>+</span> 陶土珊瑚主题重映射</h1>
+  <p>看护 / Vlog / 档案 / 我的 —— 页面结构、信息架构与文案沿用原界面，仅做主题色重映射。<br>
+  暖白与纯白占大面积，陶土珊瑚只用于重点交互与品牌识别，绿色仅限「在线 / 正常」小圆点。</p>
+  <div class="swatches">
+    <div class="sw"><i style="background:#FBF9F5"></i>背景 #FBF9F5</div>
+    <div class="sw"><i style="background:#FFFFFF"></i>卡片 #FFFFFF</div>
+    <div class="sw"><i style="background:#C86B4D"></i>品牌珊瑚 #C86B4D</div>
+    <div class="sw"><i style="background:#F0DDD5"></i>浅珊瑚 #F0DDD5</div>
+    <div class="sw"><i style="background:#F6E7E1"></i>极浅提示 #F6E7E1</div>
+    <div class="sw"><i style="background:#23201D"></i>主文字 #23201D</div>
+    <div class="sw"><i style="background:#8D8580"></i>次要文字 #8D8580</div>
+    <div class="sw"><i style="background:#B8B3AE"></i>弱化文字 #B8B3AE</div>
+    <div class="sw"><i style="background:#EDE7E2"></i>分割线 #EDE7E2</div>
+    <div class="sw"><i style="background:#2D2822"></i>深色媒体 #2D2822</div>
+    <div class="sw"><i style="background:#10B981"></i>状态点 #10B981</div>
+  </div>
+</div>
+
+<div class="rail">
+
+  <!-- ============ 看护 ============ -->
+  <div>
+    <div class="phone-tag"><b>看护</b> · Care</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar">
+        <div>9:41</div>
+        <div class="icons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#23201D"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11"><path d="M8 9.5 L5.2 6.6a4 4 0 0 1 5.6 0Z M8 2.2a8 8 0 0 0-5.6 2.3L1 3.1a10 10 0 0 1 14 0l-1.4 1.4A8 8 0 0 0 8 2.2Z" fill="#23201D"/></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" stroke="#23201D" fill="none"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="#23201D"/><path d="M23 4v4a2 2 0 0 0 0-4Z" fill="#23201D"/></svg>
+        </div>
+      </div>
+
+      <!-- 品牌行 -->
+      <div class="brandrow">
+        <div class="brandleft">
+          <svg class="catmark" viewBox="0 0 32 32" fill="none">
+            <path d="M7 12 L5 5 L11 9 M25 12 L27 5 L21 9" stroke="#23201D" stroke-width="1.8" stroke-linejoin="round"/>
+            <path d="M6 13c0-4 4.5-7 10-7s10 3 10 7v6c0 4.5-4.5 8-10 8S6 23.5 6 19Z" stroke="#23201D" stroke-width="1.8"/>
+            <circle cx="12" cy="17" r="1.3" fill="#23201D"/><circle cx="20" cy="17" r="1.3" fill="#23201D"/>
+            <path d="M14.5 21c.8.8 2.2.8 3 0" stroke="#23201D" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <div>
+            <div class="brandname">PetLog</div>
+            <div class="brandtag">陪伴，让日子更好</div>
+          </div>
+        </div>
+        <div class="brandright">
+          <div class="petpill">
+            <div class="pillava">
+              <svg width="16" height="16" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="11" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="2.8" cy="9.5" r="1.5" fill="#C86B4D"/><circle cx="13.2" cy="9.5" r="1.5" fill="#C86B4D"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#C86B4D"/></svg>
+            </div>
+            <svg width="11" height="11" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5" stroke="#8D8580" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <!-- 右上角操作入口：陶土珊瑚 -->
+          <div class="iconbtn">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+              <path d="M10 2.5a4.5 4.5 0 0 0-4.5 4.5v3l-1.5 2.5h12l-1.5-2.5V7A4.5 4.5 0 0 0 10 2.5Z" stroke="#C86B4D" stroke-width="1.7" stroke-linejoin="round"/>
+              <path d="M8.2 15a1.9 1.9 0 0 0 3.6 0" stroke="#C86B4D" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+            <div class="unread"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 宠物行 -->
+      <div class="petrow">
+        <div class="petava">
+          <svg width="28" height="28" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="11" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="2.8" cy="9.5" r="1.5" fill="#C86B4D"/><circle cx="13.2" cy="9.5" r="1.5" fill="#C86B4D"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#C86B4D"/></svg>
+        </div>
+        <div>
+          <div class="petname">可乐</div>
+          <div class="petmeta">英国短毛猫 · 3岁 · 弟弟</div>
+        </div>
+        <div class="petdeco">
+          <div class="handnote">有你在，<br>就是好日子。</div>
+          <svg width="70" height="26" viewBox="0 0 70 26" fill="none" style="margin-top:2px">
+            <path d="M4 18c4-2 7-1 10 0s6 2 10 0" stroke="#B8B3AE" stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M38 20c2-6 7-9 12-8 3 .5 5 2 6 4l4-2-1 4c1 2 0 4-2 5-3 2-8 2-12 1-4-1-6-2-7-4Z" stroke="#B8B3AE" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M50 12l1-3M54 12l2-2" stroke="#B8B3AE" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="body">
+        <!-- 摄像头 -->
+        <div class="live">
+          <div class="live-top">
+            <div class="cam-label">
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><rect x="1" y="3.5" width="12" height="8.5" rx="2" stroke="#FFFFFF" stroke-width="1.4"/><circle cx="7" cy="7.8" r="2.2" stroke="#FFFFFF" stroke-width="1.4"/><path d="M4.5 3.5V2.6h5v.9" stroke="#FFFFFF" stroke-width="1.4"/></svg>
+              客厅摄像头
+            </div>
+            <div class="live-badge"><div class="dot"></div><span>LIVE</span></div>
+          </div>
+          <div class="live-center">
+            <svg width="42" height="42" viewBox="0 0 14 14" fill="none"><rect x="1" y="3.5" width="12" height="8.5" rx="2" stroke="#FFFFFF" stroke-width="1.1"/><circle cx="7" cy="7.8" r="2.6" stroke="#FFFFFF" stroke-width="1.1"/><path d="M4.5 3.5V2.6h5v.9" stroke="#FFFFFF" stroke-width="1.1"/></svg>
+            <div class="live-hint">暂无摄像头，请在「我的」绑定</div>
+          </div>
+          <div class="live-ctrl">
+            <div class="cambtn">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none"><path d="M4 8h2.5L10 5v10l-3.5-3H4Z" stroke="#FFFFFF" stroke-width="1.5" stroke-linejoin="round"/><path d="M13 7.5a3.5 3.5 0 0 1 0 5M15.2 5.5a6 6 0 0 1 0 9" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round"/></svg>
+              <span>对讲</span>
+            </div>
+            <div class="cambtn">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none"><rect x="2.5" y="5.5" width="15" height="10.5" rx="2.2" stroke="#FFFFFF" stroke-width="1.5"/><circle cx="10" cy="10.8" r="2.8" stroke="#FFFFFF" stroke-width="1.5"/><path d="M7 5.5V4.2h6v1.3" stroke="#FFFFFF" stroke-width="1.5"/></svg>
+              <span>抓拍</span>
+            </div>
+            <div class="cambtn">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none"><path d="M4 8V5h3M16 8V5h-3M4 12v3h3M16 12v3h-3" stroke="#FFFFFF" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span>全屏</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 当前状态 -->
+        <div class="card">
+          <div class="statusrow">
+            <div class="status-em">
+              <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M16.5 12.5A6 6 0 0 1 9.5 5.5 6.2 6.2 0 1 0 16.5 12.5Z" stroke="#A04C3F" stroke-width="1.7" stroke-linejoin="round"/><path d="M15 4l.6 1.6L17.2 6l-1.6.6L15 8.2 14.4 6.6 12.8 6l1.6-.4Z" fill="#A04C3F"/></svg>
+            </div>
+            <div>
+              <div class="status-label">当前状态：休息中</div>
+              <div class="status-sub">AI 行为识别 · 更新于 7 分钟前</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 异常告警 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">异常告警</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more link">全部 ›</div>
+        </div>
+        <div class="card peach">
+          <div class="alert">
+            <div class="alert-ic">
+              <svg width="17" height="17" viewBox="0 0 18 18" fill="none"><path d="M9 2.5 16.5 15.5H1.5Z" stroke="#A04C3F" stroke-width="1.5" stroke-linejoin="round"/><path d="M9 7v3.6" stroke="#A04C3F" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="12.9" r=".9" fill="#A04C3F"/></svg>
+            </div>
+            <div style="flex:1">
+              <div class="alert-t">10:23 检测到持续吠叫</div>
+              <div class="alert-d">建议远程安抚，或查看回放片段</div>
+              <div class="alert-acts">
+                <div class="btn-primary">
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M6 1l1 2.6L9.6 4 7 5.6 6.6 8 5 6.4 2.4 7 4 5 2.2 3.6 4.8 3.6Z" stroke="#FFFFFF" stroke-width="1.1" stroke-linejoin="round"/></svg>
+                  AI 解读
+                </div>
+                <div class="btn-ghost">已处理</div>
+              </div>
+            </div>
+          </div>
+          <div class="alert">
+            <div class="alert-ic">
+              <svg width="17" height="17" viewBox="0 0 18 18" fill="none"><path d="M4 3v5a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V3M12 3v5a2 2 0 0 1-2 2" stroke="#A04C3F" stroke-width="1.4" stroke-linecap="round"/><path d="M3 13h12" stroke="#A04C3F" stroke-width="1.4" stroke-linecap="round"/></svg>
+            </div>
+            <div style="flex:1">
+              <div class="alert-t">08:15 长时间未进食</div>
+              <div class="alert-d">已 6 小时未检测到进食行为</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 远程安抚 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">远程安抚</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="card">
+          <div class="soothe">
+            <div class="soothe-btn on">
+              <svg width="21" height="21" viewBox="0 0 22 22" fill="none"><path d="M6 4v9M11 7v8M16 4v9" stroke="#A04C3F" stroke-width="1.7" stroke-linecap="round"/><circle cx="6" cy="15.5" r="2.3" stroke="#A04C3F" stroke-width="1.7"/><circle cx="11" cy="17" r="2.3" stroke="#A04C3F" stroke-width="1.7"/><circle cx="16" cy="15.5" r="2.3" stroke="#A04C3F" stroke-width="1.7"/></svg>
+              <span>安抚音乐</span>
+            </div>
+            <div class="soothe-btn">
+              <svg width="21" height="21" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#8D8580"/><circle cx="11" cy="5.5" r="1.7" fill="#8D8580"/><circle cx="2.8" cy="9.5" r="1.5" fill="#8D8580"/><circle cx="13.2" cy="9.5" r="1.5" fill="#8D8580"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#8D8580"/></svg>
+              <span>同类叫声</span>
+            </div>
+            <div class="soothe-btn">
+              <svg width="21" height="21" viewBox="0 0 22 22" fill="none"><rect x="8" y="3" width="6" height="10" rx="3" stroke="#8D8580" stroke-width="1.7"/><path d="M5 11a6 6 0 0 0 12 0M11 17v2.5" stroke="#8D8580" stroke-width="1.7" stroke-linecap="round"/></svg>
+              <span>主人语音</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 环境联动 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">环境联动</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="card">
+          <div class="env">
+            <div class="env-ic">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M8 11.5V4.5a2 2 0 1 1 4 0v7a3.5 3.5 0 1 1-4 0Z" stroke="#A04C3F" stroke-width="1.6"/><circle cx="10" cy="14.5" r="1.4" fill="#A04C3F"/></svg>
+            </div>
+            <div style="flex:1">
+              <div class="env-t">客厅 26℃ · 湿度 55%</div>
+              <div class="env-s">体感舒适，适合休息</div>
+            </div>
+            <div class="switch"><i></i></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab on">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M3.5 10 11 3.5 18.5 10" stroke="#C86B4D" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9.5V18h11V9.5" stroke="#C86B4D" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>看护</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="3" y="4.5" width="16" height="13" rx="2.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M3 8.5h16M3 13.5h16M7.5 4.5v13M14.5 4.5v13" stroke="#B8B3AE" stroke-width="1.5"/></svg>
+          <span>Vlog</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="4.5" y="2.5" width="13" height="17" rx="2.2" stroke="#B8B3AE" stroke-width="1.8"/><path d="M8 7.5h6M8 11h6M8 14.5h4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>档案</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="7.5" r="3.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M4 18.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span>我的</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- ============ Vlog ============ -->
+  <div>
+    <div class="phone-tag"><b>Vlog</b> · 每日日记</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar">
+        <div>9:41</div>
+        <div class="icons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#23201D"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11"><path d="M8 9.5 L5.2 6.6a4 4 0 0 1 5.6 0Z M8 2.2a8 8 0 0 0-5.6 2.3L1 3.1a10 10 0 0 1 14 0l-1.4 1.4A8 8 0 0 0 8 2.2Z" fill="#23201D"/></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" stroke="#23201D" fill="none"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="#23201D"/><path d="M23 4v4a2 2 0 0 0 0-4Z" fill="#23201D"/></svg>
+        </div>
+      </div>
+
+      <div class="titlehead">
+        <div>
+          <h2>每日 Vlog</h2>
+          <div class="mark"></div>
+          <div class="sub">和你在一起，<br>就是好日子。</div>
+        </div>
+        <div class="exportbtn">
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><rect x="1.5" y="2.5" width="11" height="10" rx="1.8" stroke="#23201D" stroke-width="1.3"/><path d="M1.5 5.5h11" stroke="#23201D" stroke-width="1.3"/><path d="M4.5 1v2.5M9.5 1v2.5" stroke="#23201D" stroke-width="1.3" stroke-linecap="round"/></svg>
+          日历视图
+        </div>
+      </div>
+
+      <div class="body" style="padding-top:12px">
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">今日精选</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="hero">
+          <div class="auto">AI 自动剪辑</div>
+          <div class="dur">00:42</div>
+          <div class="play">
+            <svg width="18" height="18" viewBox="0 0 18 18"><path d="M5.5 3.5 14 9l-8.5 5.5Z" fill="#C86B4D"/></svg>
+          </div>
+          <div class="ht">可乐的一天 · 9月8日</div>
+          <div class="hd">慵懒的周日，阳光正好</div>
+        </div>
+
+        <div class="note-card">
+          <div class="h">「和你在一起，<br>就是好日子。」</div>
+        </div>
+
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">往期日记</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more link">日历视图 ›</div>
+        </div>
+        <div class="card">
+          <div class="vrow">
+            <div class="vthumb">
+              <div class="p"><svg width="11" height="11" viewBox="0 0 18 18"><path d="M5.5 3.5 14 9l-8.5 5.5Z" fill="#C86B4D"/></svg></div>
+              <div class="d">00:42</div>
+            </div>
+            <div>
+              <div class="vt">慵懒的周日</div>
+              <div class="vd">9月7日 · 00:42 · 已推送</div>
+            </div>
+          </div>
+          <div class="vrow">
+            <div class="vthumb">
+              <div class="p"><svg width="11" height="11" viewBox="0 0 18 18"><path d="M5.5 3.5 14 9l-8.5 5.5Z" fill="#C86B4D"/></svg></div>
+              <div class="d">00:35</div>
+            </div>
+            <div>
+              <div class="vt">躲猫猫大师</div>
+              <div class="vd">9月6日 · 00:35 · 已推送</div>
+            </div>
+          </div>
+          <div class="vrow">
+            <div class="vthumb">
+              <div class="p"><svg width="11" height="11" viewBox="0 0 18 18"><path d="M5.5 3.5 14 9l-8.5 5.5Z" fill="#C86B4D"/></svg></div>
+              <div class="d">00:29</div>
+            </div>
+            <div>
+              <div class="vt">元气早晨</div>
+              <div class="vd">9月5日 · 00:29 · 已推送</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M3.5 10 11 3.5 18.5 10" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9.5V18h11V9.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>看护</span>
+        </div>
+        <div class="tab on">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="3" y="4.5" width="16" height="13" rx="2.5" stroke="#C86B4D" stroke-width="2.1"/><path d="M3 8.5h16M3 13.5h16M7.5 4.5v13M14.5 4.5v13" stroke="#C86B4D" stroke-width="1.7"/></svg>
+          <span>Vlog</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="4.5" y="2.5" width="13" height="17" rx="2.2" stroke="#B8B3AE" stroke-width="1.8"/><path d="M8 7.5h6M8 11h6M8 14.5h4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>档案</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="7.5" r="3.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M4 18.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span>我的</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- ============ 档案 ============ -->
+  <div>
+    <div class="phone-tag"><b>档案</b> · 健康档案</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar">
+        <div>9:41</div>
+        <div class="icons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#23201D"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11"><path d="M8 9.5 L5.2 6.6a4 4 0 0 1 5.6 0Z M8 2.2a8 8 0 0 0-5.6 2.3L1 3.1a10 10 0 0 1 14 0l-1.4 1.4A8 8 0 0 0 8 2.2Z" fill="#23201D"/></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" stroke="#23201D" fill="none"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="#23201D"/><path d="M23 4v4a2 2 0 0 0 0-4Z" fill="#23201D"/></svg>
+        </div>
+      </div>
+
+      <div class="titlehead">
+        <div>
+          <h2>档案</h2>
+          <div class="mark"></div>
+          <div class="sub">和它的每一天，<br>都值得被记录。</div>
+        </div>
+        <div class="exportbtn">
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none"><path d="M7 9.5V2.5M4.5 5 7 2.5 9.5 5" stroke="#23201D" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M2.5 9v2.5h9V9" stroke="#23201D" stroke-width="1.3" stroke-linecap="round"/></svg>
+          一键导出
+        </div>
+      </div>
+
+      <div class="body" style="padding-top:12px">
+        <!-- 宠物资料 -->
+        <div class="card">
+          <div class="profile">
+            <div class="ava-wrap">
+              <div class="ava">
+                <svg width="34" height="34" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="11" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="2.8" cy="9.5" r="1.5" fill="#C86B4D"/><circle cx="13.2" cy="9.5" r="1.5" fill="#C86B4D"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#C86B4D"/></svg>
+              </div>
+              <div class="ava-dot"></div>
+            </div>
+            <div style="flex:1">
+              <div class="name-row">
+                <div class="pname">可乐</div>
+                <div class="edit">编辑资料 ›</div>
+              </div>
+              <div class="breed">英国短毛猫 · 伴侣猫</div>
+              <div class="chips">
+                <div class="chip">3岁</div>
+                <div class="chip">4.2kg</div>
+                <div class="chip">弟弟</div>
+                <div class="chip">已绝育</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 健康解读 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">健康解读</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more link">历史分析 ›</div>
+        </div>
+        <div class="card peach">
+          <div class="insight-banner">
+            <div class="ic">
+              <svg width="16" height="16" viewBox="0 0 18 18" fill="none"><path d="M9 2l1.3 3.6L14 7l-3.7 1.4L9 12l-1.3-3.6L4 7l3.7-1.4Z" stroke="#A04C3F" stroke-width="1.3" stroke-linejoin="round"/><path d="M14 12l.6 1.6 1.6.6-1.6.6-.6 1.6-.6-1.6-1.6-.6 1.6-.6Z" fill="#A04C3F"/></svg>
+            </div>
+            <div class="txt">最近整体状态稳定，但体重在过去三个月上升约 <b>8%</b>。</div>
+          </div>
+          <div class="insight-foot">
+            <div class="src">信息来源：体重与日常记录 · 09:24</div>
+            <div class="btn-primary">查看解读 ›</div>
+          </div>
+        </div>
+
+        <!-- 健康趋势 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">健康趋势</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div>
+              <div class="chart-val">4.2<small>kg</small><span class="delta">↑ +8% 近三月</span></div>
+            </div>
+            <div class="seg">
+              <span class="on">体重</span>
+              <span>体温</span>
+              <span>排便</span>
+            </div>
+          </div>
+          <div class="chart">
+            <svg viewBox="0 0 320 112" preserveAspectRatio="none">
+              <line x1="8" y1="16" x2="312" y2="16" stroke="#EDE7E2" stroke-width="1" stroke-dasharray="3 4"/>
+              <line x1="8" y1="52" x2="312" y2="52" stroke="#EDE7E2" stroke-width="1" stroke-dasharray="3 4"/>
+              <line x1="8" y1="88" x2="312" y2="88" stroke="#EDE7E2" stroke-width="1" stroke-dasharray="3 4"/>
+              <text x="8" y="13" fill="#B8B3AE" font-size="9" font-family="sans-serif">4.5</text>
+              <text x="8" y="49" fill="#B8B3AE" font-size="9" font-family="sans-serif">4.0</text>
+              <text x="8" y="85" fill="#B8B3AE" font-size="9" font-family="sans-serif">3.5</text>
+              <!-- 面积 -->
+              <path d="M48 92 L122 74 L196 58 L286 26 L286 96 L48 96 Z" fill="#C86B4D" opacity=".08"/>
+              <!-- 折线 -->
+              <path d="M48 92 L122 74 L196 58 L286 26" stroke="#C86B4D" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="48" cy="92" r="4.2" fill="#FFFFFF" stroke="#C86B4D" stroke-width="2"/>
+              <circle cx="122" cy="74" r="4.2" fill="#FFFFFF" stroke="#C86B4D" stroke-width="2"/>
+              <circle cx="196" cy="58" r="4.2" fill="#FFFFFF" stroke="#C86B4D" stroke-width="2"/>
+              <circle cx="286" cy="26" r="5.4" fill="#C86B4D" stroke="#FFFFFF" stroke-width="2"/>
+              <!-- 气泡 -->
+              <rect x="258" y="-2" width="46" height="19" rx="9" fill="#2D2822"/>
+              <text x="281" y="11" fill="#FFFFFF" font-size="10" font-weight="700" text-anchor="middle" font-family="sans-serif">4.2</text>
+              <text x="48" y="110" fill="#B8B3AE" font-size="9" text-anchor="middle" font-family="sans-serif">6月</text>
+              <text x="122" y="110" fill="#B8B3AE" font-size="9" text-anchor="middle" font-family="sans-serif">7月</text>
+              <text x="196" y="110" fill="#B8B3AE" font-size="9" text-anchor="middle" font-family="sans-serif">8月</text>
+              <text x="286" y="110" fill="#B8B3AE" font-size="9" text-anchor="middle" font-family="sans-serif">9月(今)</text>
+            </svg>
+          </div>
+        </div>
+
+        <!-- 档案记录 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">档案记录</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more">细致记录，陪伴更长久。</div>
+        </div>
+        <div class="card">
+          <div class="reclist">
+            <div class="recrow">
+              <div class="ic"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><rect x="3" y="2.5" width="14" height="15" rx="2" stroke="#A04C3F" stroke-width="1.5"/><path d="M6.5 6.5h7M6.5 10h7M6.5 13.5h4" stroke="#A04C3F" stroke-width="1.4" stroke-linecap="round"/></svg></div>
+              <div>
+                <div class="t">体重记录</div>
+                <div class="d">最近 9月8日 · 4.2kg</div>
+              </div>
+              <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="recrow">
+              <div class="ic"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M8 11.5V4.5a2 2 0 1 1 4 0v7a3.5 3.5 0 1 1-4 0Z" stroke="#A04C3F" stroke-width="1.5"/><circle cx="10" cy="14.5" r="1.3" fill="#A04C3F"/></svg></div>
+              <div>
+                <div class="t">体温记录</div>
+                <div class="d">最近 8月28日 · 38.5°C</div>
+              </div>
+              <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="recrow">
+              <div class="ic"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M12.5 2.5 17 7l-8 8-4.5.5.5-4.5Z" stroke="#A04C3F" stroke-width="1.5" stroke-linejoin="round"/><path d="M10 5l5 5" stroke="#A04C3F" stroke-width="1.4"/></svg></div>
+              <div>
+                <div class="t">疫苗接种<span class="badge">临近</span></div>
+                <div class="d">下次 11月20日 · 猫三联加强</div>
+              </div>
+              <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="recrow">
+              <div class="ic"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M10 2.5 17 5.5v5c0 3.5-2.8 6.2-7 7.5-4.2-1.3-7-4-7-7.5v-5Z" stroke="#A04C3F" stroke-width="1.5" stroke-linejoin="round"/><path d="M7.3 10.2 9.3 12l3.5-3.6" stroke="#A04C3F" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+              <div>
+                <div class="t">内外驱虫</div>
+                <div class="d">最近 9月1日 · 已完成</div>
+              </div>
+              <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+            <div class="recrow">
+              <div class="ic"><svg width="18" height="18" viewBox="0 0 20 20" fill="none"><path d="M10 2.8 15 8c2 2.2 2.2 5.2 0 7-1.7 1.4-3.8.8-5-1-.9-1.3-1-2.2 0-3.4 1-1.2 1-1.7 0-2.6-1-1-1-2 0-3.2Z" stroke="#A04C3F" stroke-width="1.5" stroke-linejoin="round"/></svg></div>
+              <div>
+                <div class="t">排便与消化</div>
+                <div class="d">最近 9月8日 · 状态良好</div>
+              </div>
+              <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M3.5 10 11 3.5 18.5 10" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9.5V18h11V9.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>看护</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="3" y="4.5" width="16" height="13" rx="2.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M3 8.5h16M3 13.5h16M7.5 4.5v13M14.5 4.5v13" stroke="#B8B3AE" stroke-width="1.5"/></svg>
+          <span>Vlog</span>
+        </div>
+        <div class="tab on">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="4.5" y="2.5" width="13" height="17" rx="2.2" stroke="#C86B4D" stroke-width="2.1"/><path d="M8 7.5h6M8 11h6M8 14.5h4" stroke="#C86B4D" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span>档案</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="7.5" r="3.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M4 18.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round"/></svg>
+          <span>我的</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+  <!-- ============ 我的 ============ -->
+  <div>
+    <div class="phone-tag"><b>我的</b> · 账号与设备</div>
+    <div class="phone"><div class="screen">
+      <div class="statusbar">
+        <div>9:41</div>
+        <div class="icons">
+          <svg width="17" height="11" viewBox="0 0 17 11"><g fill="#23201D"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.5" y="5" width="3" height="6" rx="1"/><rect x="9" y="2.5" width="3" height="8.5" rx="1"/><rect x="13.5" y="0" width="3" height="11" rx="1"/></g></svg>
+          <svg width="16" height="11" viewBox="0 0 16 11"><path d="M8 9.5 L5.2 6.6a4 4 0 0 1 5.6 0Z M8 2.2a8 8 0 0 0-5.6 2.3L1 3.1a10 10 0 0 1 14 0l-1.4 1.4A8 8 0 0 0 8 2.2Z" fill="#23201D"/></svg>
+          <svg width="25" height="12" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" stroke="#23201D" fill="none"/><rect x="2" y="2" width="16" height="8" rx="1.6" fill="#23201D"/><path d="M23 4v4a2 2 0 0 0 0-4Z" fill="#23201D"/></svg>
+        </div>
+      </div>
+
+      <div class="titlehead">
+        <div>
+          <h2>我的</h2>
+          <div class="mark"></div>
+        </div>
+        <!-- 右上角设置入口：陶土珊瑚 -->
+        <div class="iconbtn" style="width:38px;height:38px">
+          <svg width="19" height="19" viewBox="0 0 20 20" fill="none">
+            <circle cx="10" cy="10" r="2.6" stroke="#C86B4D" stroke-width="1.7"/>
+            <path d="M10 2.2v2.2M10 15.6v2.2M17.8 10h-2.2M4.4 10H2.2M15.5 4.5l-1.6 1.6M6.1 13.9l-1.6 1.6M15.5 15.5l-1.6-1.6M6.1 6.1 4.5 4.5" stroke="#C86B4D" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="body" style="padding-top:12px">
+        <!-- 账号 -->
+        <div class="card">
+          <div class="me-card">
+            <div class="me-ava">
+              <svg width="28" height="28" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="7.5" r="3.5" stroke="#FFFFFF" stroke-width="1.9"/><path d="M4 18.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round"/></svg>
+            </div>
+            <div style="flex:1">
+              <div class="me-name">未登录</div>
+              <div class="me-sub">登录后可同步宠物档案与多端数据</div>
+            </div>
+            <div class="me-link">邮箱登录 ›</div>
+          </div>
+        </div>
+
+        <!-- 我的宠物 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">我的宠物</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more link">管理 ›</div>
+        </div>
+        <div class="card">
+          <div class="petlist">
+            <div class="petcard">
+              <div class="a">
+                <svg width="22" height="22" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="11" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="2.8" cy="9.5" r="1.5" fill="#C86B4D"/><circle cx="13.2" cy="9.5" r="1.5" fill="#C86B4D"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#C86B4D"/></svg>
+              </div>
+              <div class="n">可乐</div>
+              <div class="m">3岁 · 英短</div>
+            </div>
+            <div class="petcard">
+              <div class="a">
+                <svg width="22" height="22" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="11" cy="5.5" r="1.7" fill="#C86B4D"/><circle cx="2.8" cy="9.5" r="1.5" fill="#C86B4D"/><circle cx="13.2" cy="9.5" r="1.5" fill="#C86B4D"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#C86B4D"/></svg>
+              </div>
+              <div class="n">豆豆</div>
+              <div class="m">2岁 · 柯基</div>
+            </div>
+            <div class="petcard">
+              <div class="a add">
+                <svg width="19" height="19" viewBox="0 0 20 20" fill="none"><path d="M10 4.5v11M4.5 10h11" stroke="#C86B4D" stroke-width="1.9" stroke-linecap="round"/></svg>
+              </div>
+              <div class="n">添加</div>
+              <div class="m">记录更多陪伴</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 设备管理 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">设备管理</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+          <div class="sec-more link">添加 ›</div>
+        </div>
+        <div class="card">
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 14 14" fill="none"><rect x="1" y="3.5" width="12" height="8.5" rx="2" stroke="#A04C3F" stroke-width="1.4"/><circle cx="7" cy="7.8" r="2.2" stroke="#A04C3F" stroke-width="1.4"/><path d="M4.5 3.5V2.6h5v.9" stroke="#A04C3F" stroke-width="1.4"/></svg>
+            </div>
+            <div class="t">客厅摄像头</div>
+            <div style="margin-left:auto;display:flex;align-items:center;gap:5px">
+              <span style="width:7px;height:7px;border-radius:50%;background:#10B981;display:block"></span>
+              <span style="font-size:11px;font-weight:700;color:#10B981">在线</span>
+            </div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><rect x="3" y="2.5" width="14" height="15" rx="2" stroke="#A04C3F" stroke-width="1.4"/><path d="M6 6.5h8M6 10h8M6 13.5h5" stroke="#A04C3F" stroke-width="1.3" stroke-linecap="round"/></svg>
+            </div>
+            <div class="t">空调</div>
+            <div class="v">已联动</div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><path d="M3 10c2-3.5 4.5-5 7-5s5 1.5 7 5c-2 3.5-4.5 5-7 5s-5-1.5-7-5Z" stroke="#A04C3F" stroke-width="1.4"/><circle cx="10" cy="10" r="2.2" stroke="#A04C3F" stroke-width="1.4"/></svg>
+            </div>
+            <div class="t">空气净化器</div>
+            <div class="v">运行中</div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+
+        <!-- 设置 -->
+        <div class="sec">
+          <div class="sec-l">
+            <div class="sec-title">设置</div>
+            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
+          </div>
+        </div>
+        <div class="card">
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><circle cx="7" cy="7" r="2.6" stroke="#A04C3F" stroke-width="1.5"/><circle cx="13.5" cy="8.5" r="2.1" stroke="#A04C3F" stroke-width="1.5"/><path d="M2.5 16c0-2.6 2-4.2 4.5-4.2s4.5 1.6 4.5 4.2M11.5 15.5c.3-1.9 1.6-3 3.2-3 1.3 0 2.4.7 2.8 2" stroke="#A04C3F" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </div>
+            <div class="t">家庭成员共享</div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="#A04C3F" stroke-width="1.5"/><path d="M7.8 7.8a2.3 2.3 0 1 1 3.2 2.1c-.7.4-1 .9-1 1.7" stroke="#A04C3F" stroke-width="1.5" stroke-linecap="round"/><circle cx="10" cy="14.2" r=".9" fill="#A04C3F"/></svg>
+            </div>
+            <div class="t">帮助与反馈</div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+          <div class="setrow">
+            <div class="ic">
+              <svg width="17" height="17" viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="7.5" stroke="#A04C3F" stroke-width="1.5"/><path d="M10 9v5" stroke="#A04C3F" stroke-width="1.6" stroke-linecap="round"/><circle cx="10" cy="6.3" r=".95" fill="#A04C3F"/></svg>
+            </div>
+            <div class="t">关于 PetLog</div>
+            <div class="v">v0.1</div>
+            <svg class="arrow" width="15" height="15" viewBox="0 0 14 14" fill="none"><path d="M5 3l4 4-4 4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="tabbar">
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><path d="M3.5 10 11 3.5 18.5 10" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 9.5V18h11V9.5" stroke="#B8B3AE" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>看护</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="3" y="4.5" width="16" height="13" rx="2.5" stroke="#B8B3AE" stroke-width="1.8"/><path d="M3 8.5h16M3 13.5h16M7.5 4.5v13M14.5 4.5v13" stroke="#B8B3AE" stroke-width="1.5"/></svg>
+          <span>Vlog</span>
+        </div>
+        <div class="tab">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><rect x="4.5" y="2.5" width="13" height="17" rx="2.2" stroke="#B8B3AE" stroke-width="1.8"/><path d="M8 7.5h6M8 11h6M8 14.5h4" stroke="#B8B3AE" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <span>档案</span>
+        </div>
+        <div class="tab on">
+          <svg width="22" height="22" viewBox="0 0 22 22" fill="none"><circle cx="11" cy="7.5" r="3.5" stroke="#C86B4D" stroke-width="2.1"/><path d="M4 18.5c0-3.4 3.1-5.5 7-5.5s7 2.1 7 5.5" stroke="#C86B4D" stroke-width="2.1" stroke-linecap="round"/></svg>
+          <span>我的</span>
+        </div>
+      </div>
+    </div></div>
+  </div>
+
+</div>
+</body>
+</html>

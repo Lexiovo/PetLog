@@ -47,6 +47,7 @@ export async function deepseekInsight(
       model: cfg.model,
       messages: buildMessages(input),
       temperature: 0.4,
+      max_tokens: 2000, // 推理模型（如 MiMo）需给推理留空间
       response_format: { type: 'json_object' },
     }),
     signal: AbortSignal.timeout(cfg.timeoutMs),

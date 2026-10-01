@@ -13,7 +13,11 @@ interface AsyncState<T> {
  * 首次加载走 loading(骨架屏)；之后 deps 变化 / reload() 触发「后台刷新」——
  * 保留上一次的 data、只置 refreshing，避免每次编辑后全 App 骨架闪烁。
  */
-export function useAsync<T>(fetcher: () => Promise<T>, deps: unknown[] = []): AsyncState<T> {
+export function useAsync<T>(
+  fetcher: () => Promise<T>,
+  deps: unknown[] = [],
+  enabled = true,
+): AsyncState<T> {
   const [data, setData] = useState<T | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -26,6 +30,7 @@ export function useAsync<T>(fetcher: () => Promise<T>, deps: unknown[] = []): As
   const run = useCallback(fetcher, deps);
 
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     const first = !loadedOnce.current;
     if (first) setLoading(true);
@@ -47,7 +52,7 @@ export function useAsync<T>(fetcher: () => Promise<T>, deps: unknown[] = []): As
     return () => {
       alive = false;
     };
-  }, [run, tick]);
+  }, [run, tick, enabled]);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
 

@@ -1,6 +1,11 @@
 """种子数据：与前端 src/mock/data.ts 对齐，保证 mock 模式/真实后端模式 UI 无感差异。"""
 from datetime import datetime, timedelta
 
+
+def _day(offset: int) -> str:
+    """相对今天的日期字符串（种子日期随运行日动态生成，演示永远合理）。"""
+    return (datetime.now() + timedelta(days=offset)).strftime("%Y-%m-%d")
+
 from sqlalchemy.orm import Session
 
 from . import models
@@ -27,59 +32,51 @@ SOOTHE_OPTIONS = [
 
 PETS = [
     {"id": "cola", "name": "可乐", "species": "cat", "breed": "英国短毛猫", "sex": "male",
-     "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True},
+     "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True, "user_id": "usr_demo"},
     {"id": "doudou", "name": "豆豆", "species": "dog", "breed": "柯基", "sex": "female",
-     "age_years": 2, "weight_kg": 11.5, "avatar": "🐶", "neutered": False},
+     "age_years": 2, "weight_kg": 11.5, "avatar": "🐶", "neutered": False, "user_id": "usr_demo"},
 ]
 
 WEIGHTS = {
-    "cola": [
-        ("2024-10-01", 3.6), ("2024-11-01", 3.65), ("2024-12-01", 3.7), ("2025-01-01", 3.7),
-        ("2025-02-01", 3.75), ("2025-03-01", 3.78), ("2025-04-01", 3.8), ("2025-05-01", 3.9),
-        ("2025-06-01", 4.0), ("2025-07-01", 4.05), ("2025-08-01", 4.1), ("2025-09-01", 4.2),
-    ],
-    "doudou": [
-        ("2024-10-01", 10.4), ("2024-11-01", 10.6), ("2024-12-01", 10.7), ("2025-01-01", 10.8),
-        ("2025-02-01", 10.9), ("2025-03-01", 11.0), ("2025-04-01", 11.0), ("2025-05-01", 11.1),
-        ("2025-06-01", 11.2), ("2025-07-01", 11.3), ("2025-08-01", 11.4), ("2025-09-01", 11.5),
-    ],
+    "cola": [( _day(-330 + i * 30), round(3.6 + i * 0.055, 2)) for i in range(12)],
+    "doudou": [( _day(-330 + i * 30), round(10.4 + i * 0.1, 2)) for i in range(12)],
 }
 
 RECORDS = {
     "cola": [
-        {"id": "r1", "module_id": "vaccine", "kind": "vaccine", "title": "猫三联加强", "date": "2024-11-20",
-         "note": "下次 2025-11-20", "next_due_date": "2025-11-20"},
-        {"id": "r2", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": "2024-11-20"},
-        {"id": "r3", "module_id": "exam", "kind": "exam", "title": "年度体检 · 血常规正常", "date": "2025-08-10",
+        {"id": "r1", "module_id": "vaccine", "kind": "vaccine", "title": "猫三联加强", "date": _day(-340),
+         "note": f"下次 {_day(25)}", "next_due_date": _day(25)},
+        {"id": "r2", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": _day(-340)},
+        {"id": "r3", "module_id": "exam", "kind": "exam", "title": "年度体检 · 血常规正常", "date": _day(-45),
          "note": "肾指标偏高一点点"},
-        {"id": "r4", "module_id": "medical", "kind": "medical", "title": "软便就诊", "date": "2025-06-18",
+        {"id": "r4", "module_id": "medical", "kind": "medical", "title": "软便就诊", "date": _day(-120),
          "note": "肠胃炎，已开药"},
-        {"id": "r5", "module_id": "medical", "kind": "medical", "title": "复诊 · 痊愈", "date": "2025-06-25"},
-        {"id": "r6", "module_id": "deworm", "kind": "deworm", "title": "大宠爱 · 体内外驱虫", "date": "2025-06-01",
-         "deworm_scope": "both", "next_due_date": "2025-09-01"},
-        {"id": "t1", "module_id": "temp", "kind": "temp", "title": "晨起体温", "date": "2025-08-20", "temp_c": 38.5},
-        {"id": "t2", "module_id": "temp", "kind": "temp", "title": "午后体温", "date": "2025-08-28", "temp_c": 38.8},
-        {"id": "t3", "module_id": "temp", "kind": "temp", "title": "就诊前体温", "date": "2025-09-05", "temp_c": 39.6,
+        {"id": "r5", "module_id": "medical", "kind": "medical", "title": "复诊 · 痊愈", "date": _day(-113)},
+        {"id": "r6", "module_id": "deworm", "kind": "deworm", "title": "大宠爱 · 体内外驱虫", "date": _day(-105),
+         "deworm_scope": "both", "next_due_date": _day(-15)},
+        {"id": "t1", "module_id": "temp", "kind": "temp", "title": "晨起体温", "date": _day(-20), "temp_c": 38.5},
+        {"id": "t2", "module_id": "temp", "kind": "temp", "title": "午后体温", "date": _day(-12), "temp_c": 38.8},
+        {"id": "t3", "module_id": "temp", "kind": "temp", "title": "就诊前体温", "date": _day(-5), "temp_c": 39.6,
          "note": "略偏高"},
-        {"id": "p1", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-01", "stool_score": 3},
-        {"id": "p2", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-03", "stool_score": 3},
-        {"id": "p3", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-06", "stool_score": 4},
-        {"id": "d1", "module_id": "diet", "kind": "diet", "title": "皇家 幼猫粮 K36", "date": "2025-08-01",
+        {"id": "p1", "module_id": "poop", "kind": "poop", "title": "排便", "date": _day(-6), "stool_score": 3},
+        {"id": "p2", "module_id": "poop", "kind": "poop", "title": "排便", "date": _day(-4), "stool_score": 3},
+        {"id": "p3", "module_id": "poop", "kind": "poop", "title": "排便", "date": _day(-1), "stool_score": 4},
+        {"id": "d1", "module_id": "diet", "kind": "diet", "title": "皇家 幼猫粮 K36", "date": _day(-50),
          "note": "40g/餐 · 一天两餐", "food_status": "current"},
-        {"id": "d2", "module_id": "diet", "kind": "diet", "title": "渴望 六种鱼", "date": "2025-08-15",
+        {"id": "d2", "module_id": "diet", "kind": "diet", "title": "渴望 六种鱼", "date": _day(-30),
          "note": "拌餐 · 5g", "food_status": "current"},
-        {"id": "d3", "module_id": "diet", "kind": "diet", "title": "爱肯拿 农场盛宴", "date": "2025-05-01",
+        {"id": "d3", "module_id": "diet", "kind": "diet", "title": "爱肯拿 农场盛宴", "date": _day(-140),
          "note": "换粮后软便，已停", "food_status": "past"},
     ],
     "doudou": [
-        {"id": "r7", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": "2024-10-05",
-         "note": "下次 2025-10-05", "next_due_date": "2025-10-05"},
-        {"id": "r8", "module_id": "exam", "kind": "exam", "title": "年度体检 · 全部正常", "date": "2025-07-28"},
-        {"id": "t4", "module_id": "temp", "kind": "temp", "title": "常规体温", "date": "2025-08-15", "temp_c": 38.2},
-        {"id": "p4", "module_id": "poop", "kind": "poop", "title": "排便", "date": "2025-09-02", "stool_score": 3},
-        {"id": "d4", "module_id": "diet", "kind": "diet", "title": "冠能 成犬粮", "date": "2025-07-01",
+        {"id": "r7", "module_id": "vaccine", "kind": "vaccine", "title": "狂犬疫苗", "date": _day(-370),
+         "note": f"下次 {_day(50)}", "next_due_date": _day(50)},
+        {"id": "r8", "module_id": "exam", "kind": "exam", "title": "年度体检 · 全部正常", "date": _day(-60)},
+        {"id": "t4", "module_id": "temp", "kind": "temp", "title": "常规体温", "date": _day(-15), "temp_c": 38.2},
+        {"id": "p4", "module_id": "poop", "kind": "poop", "title": "排便", "date": _day(-3), "stool_score": 3},
+        {"id": "d4", "module_id": "diet", "kind": "diet", "title": "冠能 成犬粮", "date": _day(-70),
          "note": "90g/餐 · 一天两餐", "food_status": "current"},
-        {"id": "d5", "module_id": "diet", "kind": "diet", "title": "皇家 柯基专用", "date": "2025-03-01",
+        {"id": "d5", "module_id": "diet", "kind": "diet", "title": "皇家 柯基专用", "date": _day(-180),
          "note": "幼犬阶段", "food_status": "past"},
     ],
 }
@@ -120,14 +117,14 @@ ALERTS = {
 
 TIMELINE = {
     "cola": [
-        {"id": "t1c", "time": "11:05", "type": "play", "icon": "🧶", "act": "玩耍 · 逗猫棒"},
-        {"id": "t2c", "time": "09:30", "type": "rest", "icon": "😴", "act": "窗边晒太阳休息"},
-        {"id": "t3c", "time": "07:50", "type": "eat", "icon": "🍽️", "act": "进食 · 约 40g"},
+        {"id": "t1c", "time": "11:05", "type": "play", "icon": "🧶", "act": "玩耍 · 逗猫棒", "source": "ai"},
+        {"id": "t2c", "time": "09:30", "type": "rest", "icon": "😴", "act": "窗边晒太阳休息", "source": "ai"},
+        {"id": "t3c", "time": "07:50", "type": "eat", "icon": "🍽️", "act": "进食 · 约 40g", "source": "ai"},
     ],
     "doudou": [
-        {"id": "t4c", "time": "11:00", "type": "active", "icon": "🐾", "act": "客厅来回踱步"},
-        {"id": "t5c", "time": "10:10", "type": "play", "icon": "🎾", "act": "玩耍 · 抛接球"},
-        {"id": "t6c", "time": "08:20", "type": "eat", "icon": "🍽️", "act": "进食 · 约 90g"},
+        {"id": "t4c", "time": "11:00", "type": "active", "icon": "🐾", "act": "客厅来回踱步", "source": "ai"},
+        {"id": "t5c", "time": "10:10", "type": "play", "icon": "🎾", "act": "玩耍 · 抛接球", "source": "ai"},
+        {"id": "t6c", "time": "08:20", "type": "eat", "icon": "🍽️", "act": "进食 · 约 90g", "source": "ai"},
     ],
 }
 
@@ -175,7 +172,7 @@ def seed_if_empty(db: Session) -> None:
         db.add(models.SootheOption(**opt))
 
     db.add(models.Environment(id="default", temp_c=27.5, humidity=55,
-                              note="AI 体感判断联动空调 · Home Assistant", ac_on=True))
+                              note="AI 体感判断联动空调 · 米家云真实控制", ac_on=True))
 
     for p in PETS:
         db.add(models.Pet(**p))

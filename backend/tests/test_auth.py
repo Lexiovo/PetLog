@@ -100,7 +100,7 @@ def test_demo_user_seeded(client):
     assert res.json()["user"]["name"] == "梁欣"
 
 
-def test_pets_still_open_without_auth(client):
-    """本期刻意不给 pets 加鉴权：确认没有误伤。"""
+def test_pets_require_auth(client):
+    """数据隔离后 pets 已收归鉴权：未登录 401（原「暂不鉴权」口径已废弃，见表结构文档）。"""
     res = client.get("/api/pets")
-    assert res.status_code == 200
+    assert res.status_code == 401

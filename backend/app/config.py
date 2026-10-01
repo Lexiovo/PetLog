@@ -42,6 +42,12 @@ class Settings:
     XIAOMI_AC_POWER_PIID: int = int(os.getenv("XIAOMI_AC_POWER_PIID", "1"))
     XIAOMI_AC_TEMP_SIID: int = int(os.getenv("XIAOMI_AC_TEMP_SIID", "2"))
     XIAOMI_AC_TEMP_PIID: int = int(os.getenv("XIAOMI_AC_TEMP_PIID", "3"))
+    # 空气净化器（小米自家设备，走 miot 协议）
+    XIAOMI_PURIFIER_DID: str = os.getenv("XIAOMI_PURIFIER_DID", "")
+    XIAOMI_PURIFIER_POWER_SIID: int = int(os.getenv("XIAOMI_PURIFIER_POWER_SIID", "2"))
+    XIAOMI_PURIFIER_POWER_PIID: int = int(os.getenv("XIAOMI_PURIFIER_POWER_PIID", "1"))
+    # 开空调时的模式：cool 制冷 / heat 制热 / auto / dry 除湿 / fan 送风（miot 标准映射）
+    XIAOMI_AC_MODE: str = os.getenv("XIAOMI_AC_MODE", "cool")
     XIAOMI_SENSOR_TEMP_SIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_SIID", "2"))
     XIAOMI_SENSOR_TEMP_PIID: int = int(os.getenv("XIAOMI_SENSOR_TEMP_PIID", "1"))
     XIAOMI_SENSOR_HUM_SIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_SIID", "2"))
@@ -58,6 +64,7 @@ class Settings:
     QUOTA_INSIGHT_PER_DAY: int = int(os.getenv("QUOTA_INSIGHT_PER_DAY", "10"))  # 健康分析/人/天
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
+    QUOTA_AI_EXTRA_PER_DAY: int = int(os.getenv("QUOTA_AI_EXTRA_PER_DAY", "20"))  # AI 工具箱（问诊/识别/周报/解读）
 
     # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
     # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选

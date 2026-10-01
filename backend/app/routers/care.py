@@ -10,11 +10,13 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import get_db
-from .. import auth
+from .. import auth, models
 from ..services import quota
+from ..services.quota import is_test_email
 from ..models import (
     Alert,
     CareStatus,
+    Device,
     Environment,
     Pet,
     PetSootheActive,
@@ -23,12 +25,15 @@ from ..models import (
 )
 from ..schemas import (
     AcToggleIn,
+    AirQualityOut,
     AcToggleOut,
     AlertOut,
     ClimateAutoIn,
     ClimateAutoOut,
     EnvironmentOut,
     PetStatusOut,
+    PurifierToggleIn,
+    PurifierToggleOut,
     SootheIn,
     SootheOptionOut,
     SootheResultOut,
@@ -37,21 +42,30 @@ from ..schemas import (
 )
 from ..services import xiaomi_cloud
 from ..services.climate_ai import should_ac_be_on
+from ..services.ownership import get_owned_pet
 
 router = APIRouter()
 
 
-def _get_pet_or_404(db: Session, pet_id: str) -> Pet:
-    pet = db.get(Pet, pet_id)
-    if pet is None:
-        raise HTTPException(404, "pet not found")
-    return pet
 
+
+def _require_ac_control(db: Session, user: models.User) -> None:
+    """空调控制权限：绑定 ac_partner 设备的账号，或授权演示/测试账号。
+    演示米家设备在用户自己的设备绑定落地前，只对明确授权账号开放（表结构文档口径）。"""
+    if is_test_email(user.email):
+        return
+    owns = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="ac_partner")
+        .first()
+    )
+    if owns is None:
+        raise HTTPException(403, "请先绑定空调设备（或使用团队测试账号）后再操作空调")
 
 # ---------------------------------------------------------------- 行为状态
 @router.get("/pets/{pet_id}/status", response_model=PetStatusOut)
-def get_status(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def get_status(pet_id: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    get_owned_pet(db, user, pet_id)
     st = db.get(CareStatus, pet_id)
     if st is None:
         # 无状态行时给中性默认（行为识别模型接入后由模型侧写入）
@@ -67,8 +81,8 @@ def get_status(pet_id: str, db: Session = Depends(get_db)):
 
 # ---------------------------------------------------------------- 告警
 @router.get("/pets/{pet_id}/alerts", response_model=list[AlertOut])
-def list_alerts(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def list_alerts(pet_id: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    get_owned_pet(db, user, pet_id)
     rows = (
         db.query(Alert).filter_by(pet_id=pet_id, dismissed=False).order_by(Alert.time.desc()).all()
     )
@@ -76,10 +90,11 @@ def list_alerts(pet_id: str, db: Session = Depends(get_db)):
 
 
 @router.delete("/alerts/{alert_id}")
-def dismiss_alert(alert_id: str, db: Session = Depends(get_db)):
+def dismiss_alert(alert_id: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     alert = db.get(Alert, alert_id)
     if alert is None:
         raise HTTPException(404, "alert not found")
+    get_owned_pet(db, user, alert.pet_id)  # 反查归属，防横向越权
     alert.dismissed = True
     db.commit()
     return {"ok": True}
@@ -87,27 +102,35 @@ def dismiss_alert(alert_id: str, db: Session = Depends(get_db)):
 
 # ---------------------------------------------------------------- 时间线
 @router.get("/pets/{pet_id}/timeline", response_model=list[TimelineEventOut])
-def list_timeline(pet_id: str, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
+def list_timeline(pet_id: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    get_owned_pet(db, user, pet_id)
     rows = (
         db.query(TimelineEvent).filter_by(pet_id=pet_id).order_by(TimelineEvent.time.desc()).all()
     )
-    return [TimelineEventOut(id=t.id, time=t.time, type=t.type, icon=t.icon, act=t.act) for t in rows]
+    return [
+        TimelineEventOut(id=t.id, time=t.time, type=t.type, icon=t.icon, act=t.act, source=t.source)
+        for t in rows
+    ]
 
 
 @router.post("/pets/{pet_id}/timeline", response_model=TimelineEventOut)
-def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_db)):
-    _get_pet_or_404(db, pet_id)
-    evt = TimelineEvent(pet_id=pet_id, time=body.time, type=body.type, icon=body.icon, act=body.act)
+def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    get_owned_pet(db, user, pet_id)
+    evt = TimelineEvent(
+        pet_id=pet_id, time=body.time, type=body.type, icon=body.icon, act=body.act, source=body.source
+    )
     db.add(evt)
     db.commit()
-    return TimelineEventOut(id=evt.id, time=evt.time, type=evt.type, icon=evt.icon, act=evt.act)
+    return TimelineEventOut(
+        id=evt.id, time=evt.time, type=evt.type, icon=evt.icon, act=evt.act, source=evt.source
+    )
 
 
 # ---------------------------------------------------------------- 安抚
 @router.get("/soothe-options", response_model=list[SootheOptionOut])
-def soothe_options(petId: str, db: Session = Depends(get_db)):
-    """query 参数 petId：active 取该宠物的持久化选择。"""
+def soothe_options(petId: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    """query 参数 petId：active 取该宠物的持久化选择（归属校验）。"""
+    get_owned_pet(db, user, petId)
     active_row = db.get(PetSootheActive, petId)
     active_id = active_row.option_id if active_row else None
     opts = db.query(SootheOption).order_by(SootheOption.id).all()
@@ -118,11 +141,11 @@ def soothe_options(petId: str, db: Session = Depends(get_db)):
 
 
 @router.post("/pets/{pet_id}/soothe", response_model=SootheResultOut)
-def trigger_soothe(pet_id: str, body: SootheIn, db: Session = Depends(get_db)):
+def trigger_soothe(pet_id: str, body: SootheIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     option_id = body.option_id
     if not option_id or db.get(SootheOption, option_id) is None:
         raise HTTPException(404, "soothe option not found")
-    _get_pet_or_404(db, pet_id)
+    get_owned_pet(db, user, pet_id)
     row = db.get(PetSootheActive, pet_id)
     if row is None:
         row = PetSootheActive(pet_id=pet_id, option_id=option_id)
@@ -144,19 +167,26 @@ def _env(db: Session) -> Environment:
 
 
 @router.get("/environment", response_model=EnvironmentOut)
-def get_environment(db: Session = Depends(get_db)):
+def get_environment(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    """全局演示家庭环境（设备级隔离待 devices 表落地，见表结构文档第二批）。"""
     env = _env(db)
-    return EnvironmentOut(tempC=env.temp_c, humidity=env.humidity, note=env.note, acOn=env.ac_on)
+    return EnvironmentOut(
+        tempC=env.temp_c, humidity=env.humidity, note=env.note,
+        acOn=env.ac_on, purifierOn=env.purifier_on,
+    )
 
 
 @router.post("/environment/ac", response_model=AcToggleOut)
-async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db)):
+async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     """空调开关。配置米家云后控制真实设备（米家 App 同步可见）；否则本地 mock。"""
+    _require_ac_control(db, user)
     env = _env(db)
     if xiaomi_cloud.is_configured():
         try:
             await xiaomi_cloud.set_ac_power(
-                body.on, settings.CLIMATE_TARGET_TEMP if body.on else None
+                body.on,
+                body.temp_c if (body.on and body.temp_c is not None) else (settings.CLIMATE_TARGET_TEMP if body.on else None),
+                body.mode,
             )
         except Exception as e:
             raise HTTPException(502, f"米家云控制失败: {e}")
@@ -165,18 +195,37 @@ async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db)):
     return AcToggleOut(acOn=env.ac_on)
 
 
+@router.post("/environment/purifier", response_model=PurifierToggleOut)
+async def toggle_purifier(
+    body: PurifierToggleIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """空气净化器开关。配置米家云后控制真实设备；否则本地 mock。"""
+    env = _env(db)
+    if xiaomi_cloud.is_configured() and settings.XIAOMI_PURIFIER_DID:
+        try:
+            await xiaomi_cloud.set_purifier_power(body.on)
+        except Exception as e:
+            raise HTTPException(502, f"米家云控制失败: {e}")
+    env.purifier_on = body.on
+    db.commit()
+    return PurifierToggleOut(purifierOn=env.purifier_on)
+
+
 @router.post("/environment/climate/auto", response_model=ClimateAutoOut)
 async def climate_auto(
     body: ClimateAutoIn | None = None,
     db: Session = Depends(get_db),
-    user=Depends(auth.get_optional_user),
+    user: models.User = Depends(auth.get_current_user),
 ):
     """
     AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入/库存温度）
     → AI/规则判断 → 需要时通过米家云真实开关空调。
     受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
-    # 配额：登录按人计，未登录走匿名桶；超限 429。先查后记，执行失败不扣次
+    _require_ac_control(db, user)
+    # 配额：按登录账号计；超限 429。先查后记，执行失败不扣次
     user_key, is_test = quota.quota_of(user)
     quota.ensure_available(db, user_key, "climate", is_test)
 
@@ -184,10 +233,19 @@ async def climate_auto(
     temp = env.temp_c
     humidity = env.humidity
 
-    # 1. 温湿度来源：真传感器优先，其次请求体（App 内手填/外接传感），最后库存
-    if xiaomi_cloud.is_configured() and settings.XIAOMI_SENSOR_DID:
+    # 1. 温湿度来源（口径：小米温湿度计）：用户绑定的 sensor 设备优先，
+    #    其次全局演示传感器，再次请求体（App 手填），最后库存
+    sensor_did = settings.XIAOMI_SENSOR_DID
+    bound_sensor = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="sensor")
+        .first()
+    )
+    if bound_sensor:
+        sensor_did = bound_sensor.provider_device_id
+    if xiaomi_cloud.is_configured() and sensor_did:
         try:
-            sensor = await xiaomi_cloud.read_sensor()
+            sensor = await xiaomi_cloud.read_sensor(sensor_did)
             if sensor and sensor[0] is not None:
                 temp, humidity = sensor[0], sensor[1]
         except Exception:
@@ -199,7 +257,7 @@ async def climate_auto(
 
     # 2. AI / 规则判断（默认规则；CLIMATE_AI=deepseek 时走 LLM，失败自动回退规则）
     pet_name = "宠物"
-    pet = db.query(Pet).order_by(Pet.id).first()
+    pet = db.query(Pet).filter_by(user_id=user.id).order_by(Pet.id).first()
     if pet:
         pet_name = pet.name
     decision, target_temp, detail = await should_ac_be_on(temp, humidity, pet_name)

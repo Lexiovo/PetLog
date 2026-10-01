@@ -6,6 +6,8 @@ import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
+import { Icon, IconName, PlayGlyph } from '../components/Icon';
+import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
@@ -63,19 +65,28 @@ export function VlogScreen() {
 
   return (
     <>
-      <TitleHeader title="每日 Vlog" sub="9月8日 · 星期一" action="📅" onAction={() => setCalendarOpen(true)} />
+      <TitleHeader
+        title="每日 Vlog"
+        sub="9月8日 · 星期一"
+        mark="squiggle"
+        note={'和你在一起，\n就是好日子。'}
+      />
       <ScreenBody>
-        <SectionTitle title="今日精选" priority="P0" code="6.2" />
+        <SectionTitle title="今日精选" doodle />
         {featured.loading || !featured.data ? (
           <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />
         ) : (
           <TouchableOpacity activeOpacity={0.9} onPress={() => setPlaying(featured.data)}>
             <View style={styles.hero}>
+              <View style={styles.autoBadge}>
+                <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
+                <Text style={styles.autoBadgeText}>今日自动整理</Text>
+              </View>
               <View style={styles.dur}>
                 <Text style={styles.durText}>{fmtDur(featured.data.durationSec)}</Text>
               </View>
               <View style={styles.play}>
-                <Text style={styles.playIcon}>▶</Text>
+                <PlayGlyph size={22} color={colors.brandDeep} />
               </View>
               <Text style={styles.heroTitle}>{featured.data.title}</Text>
               {featured.data.desc ? <Text style={styles.heroDesc}>{featured.data.desc}</Text> : null}
@@ -84,15 +95,16 @@ export function VlogScreen() {
         )}
 
         <View style={styles.pushNote}>
-          <Text style={styles.pushNoteText}>✅ 已通过 App 消息推送 · 今日 09:30（1/2 条）</Text>
+          <Icon name="check" size={14} color={colors.brandDeep} strokeWidth={2.4} />
+          <Text style={styles.pushNoteText}>已通过 App 消息推送 · 今日 09:30（1/2 条）</Text>
         </View>
 
-        <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} />
+        <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} doodle />
         <Card style={{ gap: 14 }}>
           {history.loading && !history.data ? (
             <Skeleton height={56} />
           ) : list.length === 0 ? (
-            <Text style={styles.empty}>还没有往期日记</Text>
+            <EmptyHint text="还没有往期日记" />
           ) : (
             list.map((v) => (
               <VlogRow
@@ -111,9 +123,9 @@ export function VlogScreen() {
         <Pressable style={styles.playerBackdrop} onPress={() => setPlaying(null)}>
           <Pressable style={styles.player} onPress={() => {}}>
             <View style={styles.playerStage}>
-              <Text style={styles.playerCover}>{playing?.cover ?? '🎬'}</Text>
+              <Icon name={playing?.cover ?? 'film'} size={64} color="#FFFFFF" strokeWidth={1.4} />
               <View style={styles.playerPlay}>
-                <Text style={styles.playerPlayIcon}>▶</Text>
+                <PlayGlyph size={22} color={colors.brandDeep} />
               </View>
             </View>
             <Text style={styles.playerTitle}>{playing?.title}</Text>
@@ -128,13 +140,22 @@ export function VlogScreen() {
       {/* 行操作 */}
       <Sheet visible={!!actionOn} onClose={() => setActionOn(null)} title={actionOn?.title ?? ''} scroll={false}>
         <View style={{ gap: 10 }}>
-          <ActionRow label="▶  播放" onPress={() => { const v = actionOn; setActionOn(null); setPlaying(v); }} />
-          <ActionRow label="✏️  重命名" onPress={() => setRenaming(actionOn)} />
           <ActionRow
-            label={actionOn?.pushed ? '↩️  取消推送' : '📤  推送到 App 消息'}
+            icon="play"
+            label="播放"
+            onPress={() => {
+              const v = actionOn;
+              setActionOn(null);
+              setPlaying(v);
+            }}
+          />
+          <ActionRow icon="edit" label="重命名" onPress={() => setRenaming(actionOn)} />
+          <ActionRow
+            icon={actionOn?.pushed ? 'logOut' : 'upload'}
+            label={actionOn?.pushed ? '取消推送' : '推送到 App 消息'}
             onPress={() => actionOn && onTogglePush(actionOn)}
           />
-          <ActionRow label="🗑️  删除" danger onPress={() => setConfirmDel(actionOn)} />
+          <ActionRow icon="trash" label="删除" danger onPress={() => setConfirmDel(actionOn)} />
         </View>
       </Sheet>
 
@@ -168,7 +189,7 @@ function VlogRow({ vlog, onPlay, onMore }: { vlog: Vlog; onPlay: () => void; onM
     <View style={styles.item}>
       <TouchableOpacity style={styles.itemMain} activeOpacity={0.7} onPress={onPlay}>
         <View style={styles.thumb}>
-          <Text style={styles.thumbIcon}>{vlog.cover}</Text>
+          <Icon name={vlog.cover} size={22} color={colors.ink2} strokeWidth={1.8} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.itemTitle}>{vlog.title}</Text>
@@ -178,15 +199,31 @@ function VlogRow({ vlog, onPlay, onMore }: { vlog: Vlog; onPlay: () => void; onM
         </View>
       </TouchableOpacity>
       <TouchableOpacity style={styles.moreBtn} activeOpacity={0.6} onPress={onMore} hitSlop={8}>
-        <Text style={styles.moreDots}>⋯</Text>
+        <Icon name="more" size={18} color={colors.ink3} strokeWidth={2} />
       </TouchableOpacity>
     </View>
   );
 }
 
-function ActionRow({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+function ActionRow({
+  icon,
+  label,
+  onPress,
+  danger,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+}) {
   return (
     <TouchableOpacity style={styles.actionRow} activeOpacity={0.7} onPress={onPress}>
+      <Icon
+        name={icon}
+        size={18}
+        color={danger ? colors.danger : colors.ink2}
+        strokeWidth={1.9}
+      />
       <Text style={[styles.actionText, danger && { color: colors.danger }]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -247,7 +284,7 @@ function CalendarView({ vlogs }: { vlogs: Vlog[] }) {
           );
         })}
       </View>
-      <Text style={styles.calHint}>共 {marked.size} 天有 Vlog 记录 🎬</Text>
+      <Text style={styles.calHint}>共 {marked.size} 天有 Vlog 记录</Text>
     </View>
   );
 }
@@ -257,22 +294,35 @@ const styles = StyleSheet.create({
     height: 200,
     borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: colors.brand,
+    backgroundColor: colors.brandDeep,
     justifyContent: 'flex-end',
     padding: 16,
-    marginBottom: 14,
+    marginBottom: 12,
     ...shadow,
   },
+  autoBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(45,40,34,.42)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  autoBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '600' },
   dur: {
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: 'rgba(0,0,0,.3)',
+    backgroundColor: 'rgba(45,40,34,.42)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radius.pill,
   },
-  durText: { color: '#fff', fontSize: 11 },
+  durText: { color: '#FFFFFF', fontSize: 11 },
   play: {
     position: 'absolute',
     top: '50%',
@@ -282,25 +332,25 @@ const styles = StyleSheet.create({
     marginLeft: -28,
     marginTop: -28,
     borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.9)',
+    backgroundColor: 'rgba(255,255,255,.92)',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow,
   },
-  playIcon: { fontSize: 22, color: colors.brandDeep, marginLeft: 3 },
-  heroTitle: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  heroDesc: { color: '#fff', fontSize: 12, marginTop: 4, opacity: 0.92 },
+  heroTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  heroDesc: { color: '#FFFFFF', fontSize: 12, marginTop: 4, opacity: 0.92 },
 
   pushNote: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.accentSoft,
+    gap: 7,
+    backgroundColor: colors.brandTint,
     borderRadius: radius.md,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  pushNoteText: { fontSize: 12, color: '#1B7D70', fontWeight: '600' },
+  pushNoteText: { fontSize: 12, color: colors.brandDeep, fontWeight: '600', flex: 1 },
 
   item: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   itemMain: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'center' },
@@ -308,20 +358,17 @@ const styles = StyleSheet.create({
     width: 78,
     height: 56,
     borderRadius: 12,
-    backgroundColor: '#EEF0F4',
+    backgroundColor: colors.neutralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  thumbIcon: { fontSize: 22 },
   itemTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
   itemMeta: { fontSize: 11, color: colors.ink3, marginTop: 3 },
   moreBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  moreDots: { fontSize: 20, color: colors.ink3, fontWeight: '700' },
-  empty: { fontSize: 13, color: colors.ink3, textAlign: 'center', paddingVertical: 8 },
 
   playerBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(16,19,26,.6)',
+    backgroundColor: 'rgba(45,40,34,.55)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
@@ -336,27 +383,29 @@ const styles = StyleSheet.create({
   playerStage: {
     height: 200,
     borderRadius: radius.md,
-    backgroundColor: '#2A3040',
+    backgroundColor: '#2D2822',
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 12,
+    overflow: 'hidden',
   },
-  playerCover: { fontSize: 64, opacity: 0.85 },
   playerPlay: {
     position: 'absolute',
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.9)',
+    backgroundColor: 'rgba(255,255,255,.92)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  playerPlayIcon: { fontSize: 22, color: colors.brandDeep, marginLeft: 3 },
   playerTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
   playerMeta: { fontSize: 12, color: colors.ink3, marginTop: 3 },
 
   actionRow: {
-    backgroundColor: colors.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.neutralSoft,
     borderRadius: radius.md,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -371,7 +420,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.neutralSoft,
   },
   calCellOn: { backgroundColor: colors.brandSoft },
   calDay: { fontSize: 12, color: colors.ink2 },

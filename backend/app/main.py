@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
 from .db import Base, SessionLocal, engine
-from .routers import auth, care, health, pets, vlog
+from .migrate import migrate_schema
+from .routers import ai_tools, auth, care, devices, health, pets, vlog
 from .seed import seed_if_empty
 
 logger = logging.getLogger("petlog")
@@ -16,6 +17,7 @@ logger = logging.getLogger("petlog")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    migrate_schema(engine)  # 旧库补列/回填归属（create_all 不给已有表加列）
     db = SessionLocal()
     try:
         seed_if_empty(db)
@@ -44,6 +46,8 @@ app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(pets.router, prefix="/api", tags=["pets"])
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(care.router, prefix="/api", tags=["care"])
+app.include_router(devices.router, prefix="/api", tags=["devices"])
+app.include_router(ai_tools.router, prefix="/api", tags=["ai-tools"])
 app.include_router(vlog.router, prefix="/api", tags=["vlog"])
 
 
