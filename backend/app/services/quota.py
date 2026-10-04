@@ -35,6 +35,8 @@ def daily_limit(kind: str, is_test: bool) -> int:
         base = settings.QUOTA_INSIGHT_PER_DAY
     elif kind == "climate":
         base = settings.QUOTA_CLIMATE_PER_DAY
+    elif kind == "vlog":
+        base = settings.QUOTA_VLOG_PER_DAY
     else:  # AI 工具箱（问诊/识别/周报/解读）共用一档
         base = settings.QUOTA_AI_EXTRA_PER_DAY
     return base * settings.QUOTA_TEST_MULTIPLIER if is_test else base

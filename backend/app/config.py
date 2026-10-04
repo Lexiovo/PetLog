@@ -65,6 +65,7 @@ class Settings:
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
     QUOTA_AI_EXTRA_PER_DAY: int = int(os.getenv("QUOTA_AI_EXTRA_PER_DAY", "20"))  # AI 工具箱（问诊/识别/周报/解读）
+    QUOTA_VLOG_PER_DAY: int = int(os.getenv("QUOTA_VLOG_PER_DAY", "1"))  # Vlog 集锦生成/人/天
 
     # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
     # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选
@@ -77,6 +78,11 @@ class Settings:
     VLOG_MAX_CLIPS: int = int(os.getenv("VLOG_MAX_CLIPS", "5"))          # 最多片段数
     VLOG_CLIP_MIN_SEC: int = int(os.getenv("VLOG_CLIP_MIN_SEC", "5"))   # 单片段最短(秒)
     VLOG_CLIP_MAX_SEC: int = int(os.getenv("VLOG_CLIP_MAX_SEC", "10"))  # 单片段最长(秒)
+    VLOG_TOTAL_MIN_SEC: int = int(os.getenv("VLOG_TOTAL_MIN_SEC", "30")) # 集锦总时长下限
+    VLOG_TOTAL_MAX_SEC: int = int(os.getenv("VLOG_TOTAL_MAX_SEC", "60")) # 集锦总时长上限
+
+    # ---------------------------------------------------------------- 测试视频（Demo 用，后续接摄像头替换）
+    TEST_VIDEO_PATH: str = os.getenv("TEST_VIDEO_PATH", "")  # 空则用默认测试视频
     VLOG_TOTAL_MIN_SEC: int = int(os.getenv("VLOG_TOTAL_MIN_SEC", "30")) # 集锦总时长下限
     VLOG_TOTAL_MAX_SEC: int = int(os.getenv("VLOG_TOTAL_MAX_SEC", "60")) # 集锦总时长上限
 

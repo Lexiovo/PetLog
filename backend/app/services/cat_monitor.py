@@ -4,16 +4,19 @@
 慢层：mimo-v2-omni 多模态 LLM 行为分析
 """
 import base64
+import concurrent.futures
 import io
 import re
 import json
 import logging
+import shutil
 import subprocess
 import tempfile
 import time
 from pathlib import Path
 from typing import Optional
 
+import numpy as np
 import requests
 from PIL import Image
 
@@ -97,7 +100,6 @@ class InterventionManager:
 # ─── 快层：运动检测 ────────────────────────────────────────────────────────
 def frame_diff_ratio(path_a: str, path_b: str, threshold: int = 15) -> float:
     """两帧之间的运动像素占比（纯 numpy，无需 OpenCV）"""
-    import numpy as np
     img_a = np.array(Image.open(path_a).convert("L").resize((160, 90)))
     img_b = np.array(Image.open(path_b).convert("L").resize((160, 90)))
     diff = np.abs(img_a.astype(int) - img_b.astype(int))
@@ -185,10 +187,8 @@ def call_mimo(frames_b64: list[str], prompt: str = BEHAVIOR_PROMPT, retries: int
 
 
 # ─── 主分析流程 ────────────────────────────────────────────────────────────
-def extract_frames(video_path: str, interval_sec: float = 2.0) -> list[tuple[float, str]]:
-    """按时间间隔抽帧，返回 [(timestamp, frame_path), ...]"""
-    import subprocess
-
+def extract_frames(video_path: str, interval_sec: float = 2.0) -> tuple[list[tuple[float, str]], str]:
+    """按时间间隔抽帧，返回 ([(timestamp, frame_path), ...], 临时目录路径)"""
     out_dir = tempfile.mkdtemp(prefix="petlog_frames_")
     duration = get_video_duration(video_path)
     frames = []
@@ -206,7 +206,7 @@ def extract_frames(video_path: str, interval_sec: float = 2.0) -> list[tuple[flo
         t += interval_sec
         idx += 1
 
-    return frames
+    return frames, out_dir
 
 
 def get_video_duration(video_path: str) -> float:
@@ -239,73 +239,77 @@ def analyze_video(
 
     # Step1: 抽帧
     logger.info(f"抽帧: {video_path} ({duration:.0f}s)")
-    frames = extract_frames(video_path, interval_sec)
+    frames, frames_dir = extract_frames(video_path, interval_sec)
     t_extract = time.perf_counter() - t_start
 
-    # Step2: 运动检测
-    logger.info(f"运动检测: {len(frames)}帧")
-    motion_results = []  # (timestamp, path, ratio, has_motion)
-    for i in range(1, len(frames)):
-        t_prev, p_prev = frames[i - 1]
-        t_curr, p_curr = frames[i]
-        ratio = frame_diff_ratio(p_prev, p_curr)
-        motion_results.append((t_curr, p_curr, ratio, ratio > motion_threshold))
-    t_motion = time.perf_counter() - t_start - t_extract
+    try:
+        # Step2: 运动检测
+        logger.info(f"运动检测: {len(frames)}帧")
+        motion_results = []  # (timestamp, path, ratio, has_motion)
+        for i in range(1, len(frames)):
+            t_prev, p_prev = frames[i - 1]
+            t_curr, p_curr = frames[i]
+            ratio = frame_diff_ratio(p_prev, p_curr)
+            motion_results.append((t_curr, p_curr, ratio, ratio > motion_threshold))
+        t_motion = time.perf_counter() - t_start - t_extract
 
-    motion_frames = [m for m in motion_results if m[3]]
+        motion_frames = [m for m in motion_results if m[3]]
 
-    # Step3: LLM 分析（并行调用）
-    logger.info(f"LLM分析: {len(motion_frames)}运动帧")
-    intervention_mgr = InterventionManager()
-    timeline = []
-    alerts = []
-    llm_calls = 0
+        # Step3: LLM 分析（并行调用）
+        logger.info(f"LLM分析: {len(motion_frames)}运动帧")
+        intervention_mgr = InterventionManager()
+        timeline = []
+        alerts = []
+        llm_calls = 0
 
-    # 收集需要分析的批次
-    batches = []
-    frame_buffer: list[tuple[float, str]] = []
-    last_llm_time = -999.0
-    for t_curr, p_curr, ratio, has_motion in motion_results:
-        if not has_motion:
-            continue
-        frame_buffer.append((t_curr, p_curr))
-        if len(frame_buffer) > frames_for_llm:
-            frame_buffer.pop(0)
-        if len(frame_buffer) < frames_for_llm:
-            continue
-        if t_curr - last_llm_time < llm_min_interval:
-            continue
-        last_llm_time = t_curr
-        batches.append(list(frame_buffer))
+        # 收集需要分析的批次
+        batches = []
+        frame_buffer: list[tuple[float, str, float]] = []  # (time, path, motion_ratio)
+        last_llm_time = -999.0
+        for t_curr, p_curr, ratio, has_motion in motion_results:
+            if not has_motion:
+                continue
+            frame_buffer.append((t_curr, p_curr, ratio))
+            if len(frame_buffer) > frames_for_llm:
+                frame_buffer.pop(0)
+            if len(frame_buffer) < frames_for_llm:
+                continue
+            if t_curr - last_llm_time < llm_min_interval:
+                continue
+            last_llm_time = t_curr
+            batches.append(list(frame_buffer))
 
-    # 并行调用（同时 3 个）
-    import concurrent.futures
-    def _analyze_batch(batch):
-        frames_b64 = [encode_frame(p) for _, p in batch]
-        return call_mimo(frames_b64)
+        # 并行调用（同时 3 个）
+        def _analyze_batch(batch):
+            frames_b64 = [encode_frame(p) for _, p, _ in batch]
+            return call_mimo(frames_b64)
 
-    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-        futures = [executor.submit(_analyze_batch, b) for b in batches]
-        for future, batch in zip(futures, batches):
-            result = future.result()
-            llm_calls += 1
-            if result:
-                t_curr = batch[-1][0]
-                result["timestamp"] = t_curr
-                result["time_str"] = f"{int(t_curr) // 60}:{int(t_curr) % 60:02d}"
-                result["motion_ratio"] = 0.0
-                timeline.append(result)
-                if result.get("alert"):
-                    alerts.append(result)
-                intervention = intervention_mgr.check(
-                    result.get("behavior", ""),
-                    result.get("alert_level", "info"),
-                    t_curr,
-                )
-                if intervention:
-                    result["intervention"] = intervention
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+            futures = [executor.submit(_analyze_batch, b) for b in batches]
+            for future, batch in zip(futures, batches):
+                result = future.result()
+                llm_calls += 1
+                if result:
+                    t_curr = batch[-1][0]
+                    motion_ratio = batch[-1][2]
+                    result["timestamp"] = t_curr
+                    result["time_str"] = f"{int(t_curr) // 60}:{int(t_curr) % 60:02d}"
+                    result["motion_ratio"] = round(motion_ratio, 4)
+                    timeline.append(result)
+                    if result.get("alert"):
+                        alerts.append(result)
+                    intervention = intervention_mgr.check(
+                        result.get("behavior", ""),
+                        result.get("alert_level", "info"),
+                        t_curr,
+                    )
+                    if intervention:
+                        result["intervention"] = intervention
 
-    timeline.sort(key=lambda x: x.get("timestamp", 0))
+        timeline.sort(key=lambda x: x.get("timestamp", 0))
+    finally:
+        # 清理临时帧文件
+        shutil.rmtree(frames_dir, ignore_errors=True)
 
     t_llm = time.perf_counter() - t_start - t_extract - t_motion
 

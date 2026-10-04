@@ -1,6 +1,7 @@
 """
 Vlog API — 猫咪行为分析 + 精彩片段生成 + 远程干预
-支持本地测试视频（无需上传）和上传视频两种模式
+生产环境：摄像头视频流 → 分析 → 剪辑集锦
+Demo 环境：本地测试视频
 """
 import logging
 import os
@@ -8,22 +9,38 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from sqlalchemy.orm import Session
 
+from ..auth import get_current_user
 from ..config import settings
+from ..db import get_db
+from ..models import User
 from ..services import cat_monitor, video_editor
 
 logger = logging.getLogger("petlog.vlog")
 router = APIRouter()
 
-# 生成的视频存放目录
-OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
-OUTPUT_DIR.mkdir(exist_ok=True)
+# 生成的视频存放目录（容器部署时挂载持久化卷）
+OUTPUT_DIR = Path(settings.TEST_VIDEO_PATH).parent / "output" if settings.TEST_VIDEO_PATH else Path(__file__).resolve().parent.parent.parent / "output"
+OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-# 本地测试视频路径（直接分析服务器上的视频，无需上传）
-TEST_VIDEO = Path(__file__).resolve().parent.parent.parent.parent.parent.parent / "videos" / "test2.mp4"
+
+def _get_test_video() -> Path:
+    """获取测试视频路径（配置优先，生产环境替换为摄像头视频流）"""
+    if settings.TEST_VIDEO_PATH:
+        p = Path(settings.TEST_VIDEO_PATH)
+        if p.exists():
+            return p
+        raise HTTPException(status_code=503, detail=f"配置的测试视频不存在: {p}")
+    # 默认查找项目根目录下的 videos/
+    for parent in Path(__file__).resolve().parents:
+        candidate = parent / "videos" / "test2.mp4"
+        if candidate.exists():
+            return candidate
+    raise HTTPException(status_code=503, detail="测试视频未配置，且默认路径不存在")
 
 
 # ─── 请求/响应模型 ─────────────────────────────────────────────────────────
@@ -55,20 +72,22 @@ class InterventionInstruction(BaseModel):
 
 # ─── API 路由 ─────────────────────────────────────────────────────────────
 @router.post("/vlog/analyze", response_model=AnalyzeResponse)
-async def analyze_video():
+async def analyze_video(
+    user: User = Depends(get_current_user),
+):
     """
-    分析本地测试视频（test2.mp4）
+    分析视频行为（测试视频/摄像头视频）
 
     返回行为时间线、告警列表、干预指令
     """
     if not settings.MIMO_API_KEY:
         raise HTTPException(status_code=500, detail="MIMO_API_KEY 未配置")
-    if not TEST_VIDEO.exists():
-        raise HTTPException(status_code=404, detail=f"测试视频不存在: {TEST_VIDEO}")
+
+    test_video = _get_test_video()
 
     try:
-        logger.info(f"开始分析: {TEST_VIDEO}")
-        result = cat_monitor.analyze_video(str(TEST_VIDEO))
+        logger.info(f"开始分析: {test_video}")
+        result = cat_monitor.analyze_video(str(test_video))
         logger.info(f"分析完成: {len(result['timeline'])}个分析点, {len(result['alerts'])}个告警")
         return AnalyzeResponse(**result)
     except Exception as e:
@@ -77,33 +96,41 @@ async def analyze_video():
 
 
 @router.post("/vlog/generate", response_model=VlogGenerateResponse)
-async def generate_vlog(add_bgm: bool = True):
+async def generate_vlog(
+    add_bgm: bool = True,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
     """
     生成每日 Vlog 集锦（每次调用重新分析 + 剪辑）
 
     流程：行为分析 → 精彩片段筛选(5-10s×最多5段) → ffmpeg 剪辑拼接 → 配乐
     返回片段元数据 + 生成的视频 URL
+    配额：每人每天限 QUOTA_VLOG_PER_DAY 次
     """
     if not settings.MIMO_API_KEY:
         raise HTTPException(status_code=500, detail="MIMO_API_KEY 未配置")
-    if not TEST_VIDEO.exists():
-        raise HTTPException(status_code=404, detail=f"测试视频不存在: {TEST_VIDEO}")
+
+    # 配额检查
+    from ..services.quota import ensure_available, record_usage, quota_of
+    _, is_test = quota_of(user)
+    ensure_available(db, str(user.id), "vlog", is_test)
+
+    test_video = _get_test_video()
 
     try:
         t0 = time.time()
-        logger.info(f"开始生成 Vlog: {TEST_VIDEO}")
+        logger.info(f"开始生成 Vlog: {test_video}")
 
         # Step1: 行为分析（LLM 识别行为 + 精彩度评分）
-        analysis = cat_monitor.analyze_video(str(TEST_VIDEO))
+        analysis = cat_monitor.analyze_video(str(test_video))
         logger.info(f"分析完成: {len(analysis['timeline'])}个分析点")
 
         # Step2: 生成集锦视频（ffmpeg 剪辑 + 拼接 + 配乐）
-        # 每次生成唯一文件名，避免缓存
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
-        output_path = OUTPUT_DIR / output_name
 
         vlog_result = video_editor.generate_daily_vlog(
-            str(TEST_VIDEO), analysis["timeline"], str(OUTPUT_DIR), add_bgm=add_bgm
+            str(test_video), analysis["timeline"], str(OUTPUT_DIR), add_bgm=add_bgm
         )
         # 重命名为唯一文件名
         final_path = OUTPUT_DIR / output_name
@@ -126,6 +153,10 @@ async def generate_vlog(add_bgm: bool = True):
 
         elapsed = time.time() - t0
         logger.info(f"Vlog 生成完成: {output_name}, {total_sec:.0f}s, {len(clips)}片段, 耗时{elapsed:.0f}s")
+
+        # 生成成功才扣配额
+        record_usage(db, str(user.id), "vlog")
+        db.commit()
 
         return VlogGenerateResponse(
             clips=clips,
