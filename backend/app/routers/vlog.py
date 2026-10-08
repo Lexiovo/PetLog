@@ -23,19 +23,25 @@ from ..services import cat_monitor, video_editor
 logger = logging.getLogger("petlog.vlog")
 router = APIRouter()
 
-# 生成的视频存放目录（容器部署时挂载持久化卷）
-OUTPUT_DIR = Path(settings.TEST_VIDEO_PATH).parent / "output" if settings.TEST_VIDEO_PATH else Path(__file__).resolve().parent.parent.parent / "output"
+# 生成的视频存放目录（容器部署时挂载持久化卷 /app/output）
+# 固定取代码根目录下的 output/，与 docker-compose 的 api-output 卷对齐；
+# 不跟随 TEST_VIDEO_PATH 走，否则视频放 /app/videos 时输出会落到卷外
+OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _get_test_video() -> Path:
-    """获取测试视频路径（配置优先，生产环境替换为摄像头视频流）"""
+    """获取测试视频路径（配置优先；后续接摄像头视频流时在此替换来源）"""
     if settings.TEST_VIDEO_PATH:
         p = Path(settings.TEST_VIDEO_PATH)
         if p.exists():
             return p
         raise HTTPException(status_code=503, detail=f"配置的测试视频不存在: {p}")
-    # 默认查找项目根目录下的 videos/
+    # 镜像内置测试视频：backend/videos/test2.mp4（容器内为 /app/videos/test2.mp4）
+    bundled = Path(__file__).resolve().parent.parent.parent / "videos" / "test2.mp4"
+    if bundled.exists():
+        return bundled
+    # 兼容本地开发：向上查找 videos/test2.mp4（例如仓库外的测试视频目录）
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "videos" / "test2.mp4"
         if candidate.exists():
@@ -71,8 +77,10 @@ class InterventionInstruction(BaseModel):
 
 
 # ─── API 路由 ─────────────────────────────────────────────────────────────
+# 同步 def：分析/剪辑是 CPU+子进程阻塞调用，交给 FastAPI 线程池执行。
+# 若写成 async def 会卡住事件循环，容器健康检查 /api/health 超时 → 生成中途被重启
 @router.post("/vlog/analyze", response_model=AnalyzeResponse)
-async def analyze_video(
+def analyze_video(
     user: User = Depends(get_current_user),
 ):
     """
@@ -96,7 +104,7 @@ async def analyze_video(
 
 
 @router.post("/vlog/generate", response_model=VlogGenerateResponse)
-async def generate_vlog(
+def generate_vlog(
     add_bgm: bool = True,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
@@ -141,7 +149,6 @@ async def generate_vlog(
         total_sec = vlog_result["total_sec"]
         clips = vlog_result["clips"]
 
-        now = time.time()
         vlog_meta = {
             "title": f"今日精彩集锦 · {len(clips)} 个片段",
             "date": f"{time.localtime().tm_mon}月{time.localtime().tm_mday}日",
@@ -176,8 +183,9 @@ async def generate_vlog(
 @router.get("/vlog/video/{filename}")
 async def get_video(filename: str):
     """服务生成的集锦视频文件"""
-    file_path = OUTPUT_DIR / filename
-    if not file_path.exists():
+    # resolve 后限定在 OUTPUT_DIR 内：拦截 ".."（→ 目录，exists 为真会 500）与任何穿越拼接
+    file_path = (OUTPUT_DIR / filename).resolve()
+    if not file_path.is_file() or not file_path.is_relative_to(OUTPUT_DIR.resolve()):
         raise HTTPException(status_code=404, detail="视频不存在")
     return FileResponse(str(file_path), media_type="video/mp4")
 

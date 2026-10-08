@@ -23,6 +23,7 @@ KIND_LABEL = {
     "vision": "AI 图像识别",
     "report": "AI 健康周报",
     "explain": "AI 告警解读",
+    "vlog": "Vlog 集锦生成",
 }
 
 
