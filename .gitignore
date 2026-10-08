@@ -42,6 +42,7 @@ backend/*.db
 backend/**/__pycache__/
 backend/.pytest_cache/
 backend/.mi.token
+backend/output/
 *.pyc
 
 # typescript

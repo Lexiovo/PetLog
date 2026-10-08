@@ -25,8 +25,21 @@ services:
       - CLIMATE_AI=${CLIMATE_AI:-rule}
       - CLIMATE_ON_THRESHOLD=${CLIMATE_ON_THRESHOLD:-28}
       - CLIMATE_TARGET_TEMP=${CLIMATE_TARGET_TEMP:-26}
+      # Vlog 集锦生成（多模态 LLM）
+      - MIMO_API_KEY=${MIMO_API_KEY:-}
+      - MIMO_BASE_URL=${MIMO_BASE_URL:-https://llm-gateway.example.internal}
+      - MIMO_MODEL=${MIMO_MODEL:-xiaomi/mimo-v2-omni}
+      - MIMO_TIMEOUT=${MIMO_TIMEOUT:-60}
+      - VLOG_MAX_CLIPS=${VLOG_MAX_CLIPS:-5}
+      - VLOG_CLIP_MIN_SEC=${VLOG_CLIP_MIN_SEC:-5}
+      - VLOG_CLIP_MAX_SEC=${VLOG_CLIP_MAX_SEC:-10}
+      - VLOG_TOTAL_MIN_SEC=${VLOG_TOTAL_MIN_SEC:-30}
+      - VLOG_TOTAL_MAX_SEC=${VLOG_TOTAL_MAX_SEC:-60}
+      - QUOTA_VLOG_PER_DAY=${QUOTA_VLOG_PER_DAY:-1}
+      - TEST_VIDEO_PATH=${TEST_VIDEO_PATH:-}
     volumes:
       - api-data:/app/data
+      - api-output:/app/output
 
   web:
     build: .
@@ -40,3 +53,4 @@ services:
 
 volumes:
   api-data:
+  api-output:

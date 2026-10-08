@@ -21,6 +21,7 @@ import { generateHealthInsight, HealthInsightInput } from '../services/ai';
 import {
   Alert,
   AuthSession,
+  BehaviorAnalysis,
   CameraFeed,
   Device,
   Environment,
@@ -45,6 +46,7 @@ import {
   TimelineEvent,
   UserProfile,
   Vlog,
+  VlogClip,
   WeightEntry,
 } from './types';
 
@@ -692,6 +694,23 @@ export const api = {
     if (isRemote()) return httpJson<TimelineEvent>(`/api/pets/${petId}/timeline`, 'POST', input);
     await store.ready;
     return store.addTimelineEvent(petId, input);
+  },
+
+  // ---------------------------------------------------------------- AI 行为分析
+  /**
+   * 触发视频行为分析（后端抽帧 + LLM 行为识别 + 干预触发）。
+   * 始终调后端真实分析，无 mock。
+   */
+  async analyzeBehavior(): Promise<BehaviorAnalysis> {
+    return httpJson<BehaviorAnalysis>('/api/vlog/analyze', 'POST');
+  },
+
+  /**
+   * 生成每日 Vlog 精彩集锦（后端真实分析 + ffmpeg 剪辑）。
+   * 返回片段列表 + 生成的视频 URL。每次调用重新分析生成。
+   */
+  async generateVlog(): Promise<{ vlog: Vlog; clips: VlogClip[]; videoUrl: string }> {
+    return httpJson('/api/vlog/generate', 'POST');
   },
 };
 
