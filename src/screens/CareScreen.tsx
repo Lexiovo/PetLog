@@ -98,8 +98,6 @@ export function CareScreen() {
   // AI 行为分析
   const [analysis, setAnalysis] = useState<BehaviorAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
-  const [aiAlerts, setAiAlerts] = useState<Alert[]>([]);
-  const [aiTimeline, setAiTimeline] = useState<TimelineEvent[]>([]);
 
   // 视频播放器（expo-video）
   const player = useVideoPlayer(TEST_VIDEO, (p) => {
@@ -108,24 +106,15 @@ export function CareScreen() {
     p.play();
   });
 
-  /** 触发 AI 行为分析 */
+  /** 触发 AI 行为分析（后台任务 + 轮询；结果落库，时间线/告警区直接展示） */
   async function onAnalyze() {
-    if (analyzing) return;
+    if (analyzing || !currentPetId) return;
     setAnalyzing(true);
     try {
-      const result = await api.analyzeBehavior();
+      const result = await api.analyzeBehavior(currentPetId);
       setAnalysis(result);
-      // 填入已有告警区域
-      setAiAlerts(result.alerts);
-      // 填入已有时间线区域
-      const timelineEvents: TimelineEvent[] = result.timeline.map((e, i) => ({
-        id: `ai_tl_${i}`,
-        time: e.timeStr,
-        type: (e.behavior === 'resting' ? 'rest' : e.behavior === 'playing' ? 'play' : e.behavior === 'eating' ? 'eat' : 'active') as BehaviorType,
-        icon: e.alert ? '⚠️' : e.highlightScore >= 2 ? '⭐' : '🐾',
-        act: e.description,
-      }));
-      setAiTimeline(timelineEvents);
+      // 结果已落库：刷新时间线/告警（api.getTimeline/getAlerts 读到 AI 行）
+      refresh();
       // 干预事件自动触发安抚
       if (result.interventions.length > 0) {
         toast(`🤖 检测到 ${result.interventions[0].behavior}，已触发安抚音乐`, 'sparkles');
@@ -255,7 +244,7 @@ export function CareScreen() {
     );
   }
 
-  const alertList = [...(alerts.data ?? []), ...aiAlerts];
+  const alertList = alerts.data ?? [];
 
   return (
     <>
@@ -483,10 +472,10 @@ export function CareScreen() {
         <Card>
           {timeline.loading && !timeline.data ? (
             <Skeleton height={80} />
-          ) : [...(timeline.data ?? []), ...aiTimeline].length === 0 ? (
+          ) : (timeline.data ?? []).length === 0 ? (
             <EmptyHint text="今天还没有识别到行为，可点「记一笔」补记" />
           ) : (
-            <Timeline events={[...(timeline.data ?? []), ...aiTimeline]} />
+            <Timeline events={timeline.data ?? []} />
           )}
         </Card>
       </ScreenBody>

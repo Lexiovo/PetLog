@@ -1,22 +1,20 @@
 """
-猫咪行为识别服务 — 快慢分离架构
-快层：帧间差分运动检测（纯 CPU，~10ms/帧）
-慢层：mimo-v2-omni 多模态 LLM 行为分析
+猫咪行为识别 — LLM 慢层（语义标注/异常确认/精彩度打分）
+
+快慢分离架构中的慢层：只对 segmenter + llm_budget 选出的候选段调用（每天 ≤100 次），
+不再对全量抽帧盲扫。快层（运动检测/猫在场/切段）见 vision.py / segmenter.py。
+
+call_mimo 是 monkeypatch 测试缝（同 ai_tools._chat 口径），测试一律拦截它、不触外网。
 """
 import base64
 import concurrent.futures
 import io
-import re
 import json
 import logging
-import shutil
-import subprocess
-import tempfile
+import re
 import time
-from pathlib import Path
 from typing import Optional
 
-import numpy as np
 import requests
 from PIL import Image
 
@@ -97,17 +95,13 @@ class InterventionManager:
         return instruction
 
 
-# ─── 快层：运动检测 ────────────────────────────────────────────────────────
-def frame_diff_ratio(path_a: str, path_b: str, threshold: int = 15) -> float:
-    """两帧之间的运动像素占比（纯 numpy，无需 OpenCV）"""
-    img_a = np.array(Image.open(path_a).convert("L").resize((160, 90)))
-    img_b = np.array(Image.open(path_b).convert("L").resize((160, 90)))
-    diff = np.abs(img_a.astype(int) - img_b.astype(int))
-    return float(np.sum(diff > threshold) / diff.size)
-
-
 # ─── LLM 调用 ────────────────────────────────────────────────────────────
 def _extract_json(text: str) -> Optional[dict]:
+    """从 LLM 文本里抠出行为 JSON。
+
+    老实现只用平花括号正则，模型输出一旦带嵌套/前后说明文字就丢（表现为「调了但没标签」）。
+    这里改成：优先 code fence，退回平衡括号扫描（可嵌套），最后整段 json.loads。
+    """
     if not text:
         return None
     text = text.strip()
@@ -117,12 +111,23 @@ def _extract_json(text: str) -> Optional[dict]:
             return json.loads(m.group(1))
         except json.JSONDecodeError:
             pass
-    m = re.search(r"(\{[^{}]*\})", text, re.DOTALL)
-    if m:
-        try:
-            return json.loads(m.group(1))
-        except json.JSONDecodeError:
-            pass
+    # 平衡括号扫描：从第一个 { 起配对到对应 }
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        for i in range(start, len(text)):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[start : i + 1])
+                        if isinstance(obj, dict):
+                            return obj
+                    except json.JSONDecodeError:
+                        break  # 这个起点不是合法 JSON，找下一个 {
+        start = text.find("{", start + 1)
     return None
 
 
@@ -152,7 +157,10 @@ def encode_frame(frame_path: str, max_width: int = 1280) -> str:
 
 
 def call_mimo(frames_b64: list[str], prompt: str = BEHAVIOR_PROMPT, retries: int = 2) -> Optional[dict]:
-    """调用 mimo-v2-omni 行为分析"""
+    """调用 mimo-v2-omni 行为分析（monkeypatch 测试缝）。
+
+    返回解析出的行为 JSON；请求发出后失败不退预算（llm_budget.release 只在调用前异常时用）。
+    """
     content = [
         {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}
         for b64 in frames_b64
@@ -171,163 +179,81 @@ def call_mimo(frames_b64: list[str], prompt: str = BEHAVIOR_PROMPT, retries: int
     }
     url = f"{settings.MIMO_BASE_URL}/anthropic/v1/messages"
 
+    last_error: Exception | None = None
     for attempt in range(retries + 1):
+        if attempt:
+            time.sleep(1.5 * attempt)  # 退避：并发 3 路时容易撞限流
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=settings.MIMO_TIMEOUT)
-            result = _parse_llm_response(resp.json())
+            data = resp.json()
+            result = _parse_llm_response(data)
             if result:
-                # 校验 behavior 字段
                 behavior = result.get("behavior", "")
                 if behavior not in VALID_BEHAVIORS:
                     result["behavior"] = "other_abnormal"
                 return result
+            logger.warning(f"LLM 返回无法解析 (attempt {attempt+1}): {str(data)[:200]}")
         except Exception as e:
+            last_error = e
             logger.warning(f"LLM 调用失败 (attempt {attempt+1}): {e}")
+    if last_error:
+        logger.warning(f"LLM 调用最终失败: {last_error}")
     return None
 
 
-# ─── 主分析流程 ────────────────────────────────────────────────────────────
-def extract_frames(video_path: str, interval_sec: float = 2.0) -> tuple[list[tuple[float, str]], str]:
-    """按时间间隔抽帧，返回 ([(timestamp, frame_path), ...], 临时目录路径)"""
-    out_dir = tempfile.mkdtemp(prefix="petlog_frames_")
-    duration = get_video_duration(video_path)
-    frames = []
+def label_segments(
+    segments: list[dict],
+    selected: list[tuple[dict, str]],
+    frames_by_seg: dict[str, list[str]],
+    acquire=None,
+    release=None,
+) -> tuple[int, list[dict]]:
+    """对选中段并行 LLM 打标，写回 segment 字段。返回 (实际调用次数, 干预列表)。
 
-    t = 1.0
-    idx = 0
-    while t < duration:
-        out_path = str(Path(out_dir) / f"f{idx:04d}.jpg")
-        subprocess.run(
-            ["ffmpeg", "-y", "-ss", f"{t:.1f}", "-i", video_path,
-             "-vf", "scale=1280:-2", "-frames:v", "1", "-q:v", "3", out_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
-        )
-        frames.append((t, out_path))
-        t += interval_sec
-        idx += 1
-
-    return frames, out_dir
-
-
-def get_video_duration(video_path: str) -> float:
-    out = subprocess.check_output(
-        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video_path]
-    ).decode().strip()
-    return float(out)
-
-
-def analyze_video(
-    video_path: str,
-    interval_sec: float = 10.0,
-    llm_min_interval: float = 30.0,
-    frames_for_llm: int = 4,
-    motion_threshold: float = 0.02,
-) -> dict:
+    acquire(seg, bucket) -> bool：预算占用（False 则跳过该段，保持规则标注）。
+    release(bucket)：调用发出前失败时退回。
     """
-    完整行为分析 pipeline：抽帧 → 运动检测 → LLM 分析 → 干预触发
+    intervention_mgr = InterventionManager()
 
-    返回:
-        {
-            "timeline": [...],       # 行为时间线
-            "alerts": [...],         # 告警列表
-            "interventions": [...],  # 干预指令
-            "stats": {...},          # 性能统计
-        }
-    """
-    t_start = time.perf_counter()
-    duration = get_video_duration(video_path)
+    # 预算占用在主线程做（DB session 非线程安全），线程池里只跑网络调用
+    tasks: list[tuple[dict, str, list[str]]] = []
+    for seg, bucket in selected:
+        frames = frames_by_seg.get(seg["id"], [])
+        if not frames:
+            continue
+        if acquire and not acquire(seg, bucket):
+            continue  # 预算不足：该段保持规则标注
+        tasks.append((seg, bucket, frames))
 
-    # Step1: 抽帧
-    logger.info(f"抽帧: {video_path} ({duration:.0f}s)")
-    frames, frames_dir = extract_frames(video_path, interval_sec)
-    t_extract = time.perf_counter() - t_start
+    def _call(seg: dict, bucket: str, frames: list[str]):
+        return seg, bucket, call_mimo(frames)
 
-    try:
-        # Step2: 运动检测
-        logger.info(f"运动检测: {len(frames)}帧")
-        motion_results = []  # (timestamp, path, ratio, has_motion)
-        for i in range(1, len(frames)):
-            t_prev, p_prev = frames[i - 1]
-            t_curr, p_curr = frames[i]
-            ratio = frame_diff_ratio(p_prev, p_curr)
-            motion_results.append((t_curr, p_curr, ratio, ratio > motion_threshold))
-        t_motion = time.perf_counter() - t_start - t_extract
-
-        motion_frames = [m for m in motion_results if m[3]]
-
-        # Step3: LLM 分析（并行调用）
-        logger.info(f"LLM分析: {len(motion_frames)}运动帧")
-        intervention_mgr = InterventionManager()
-        timeline = []
-        alerts = []
-        llm_calls = 0
-
-        # 收集需要分析的批次
-        batches = []
-        frame_buffer: list[tuple[float, str, float]] = []  # (time, path, motion_ratio)
-        last_llm_time = -999.0
-        for t_curr, p_curr, ratio, has_motion in motion_results:
-            if not has_motion:
+    llm_calls = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        futures = [executor.submit(_call, *task) for task in tasks]
+        for future, (seg, bucket, _frames) in zip(futures, tasks):
+            try:
+                _seg, _bucket, result = future.result()
+            except Exception as e:
+                logger.warning(f"段标注失败: {e}")
+                if release:
+                    release(bucket)  # 调用未完成退回
                 continue
-            frame_buffer.append((t_curr, p_curr, ratio))
-            if len(frame_buffer) > frames_for_llm:
-                frame_buffer.pop(0)
-            if len(frame_buffer) < frames_for_llm:
-                continue
-            if t_curr - last_llm_time < llm_min_interval:
-                continue
-            last_llm_time = t_curr
-            batches.append(list(frame_buffer))
+            llm_calls += 1
+            if not result:
+                continue  # LLM 返回空：保持规则标注
+            # LLM 结果覆盖段落字段（行为语义/异常判定/精彩度）
+            seg["behavior"] = result.get("behavior", seg["behavior"])
+            seg["category"] = result.get("category", "normal")
+            seg["confidence"] = result.get("confidence", 0.5)
+            seg["description"] = result.get("description", "")
+            seg["alert"] = bool(result.get("alert", False))
+            seg["alert_level"] = result.get("alert_level", "info")
+            seg["highlight_score"] = int(result.get("highlight_score", 0))
+            seg["label_source"] = "llm"
+            if seg["alert"]:
+                intervention_mgr.check(
+                    seg["behavior"], seg["alert_level"], seg.get("start_sec", 0)
+                )
 
-        # 并行调用（同时 3 个）
-        def _analyze_batch(batch):
-            frames_b64 = [encode_frame(p) for _, p, _ in batch]
-            return call_mimo(frames_b64)
-
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-            futures = [executor.submit(_analyze_batch, b) for b in batches]
-            for future, batch in zip(futures, batches):
-                result = future.result()
-                llm_calls += 1
-                if result:
-                    t_curr = batch[-1][0]
-                    motion_ratio = batch[-1][2]
-                    result["timestamp"] = t_curr
-                    result["time_str"] = f"{int(t_curr) // 60}:{int(t_curr) % 60:02d}"
-                    result["motion_ratio"] = round(motion_ratio, 4)
-                    timeline.append(result)
-                    if result.get("alert"):
-                        alerts.append(result)
-                    intervention = intervention_mgr.check(
-                        result.get("behavior", ""),
-                        result.get("alert_level", "info"),
-                        t_curr,
-                    )
-                    if intervention:
-                        result["intervention"] = intervention
-
-        timeline.sort(key=lambda x: x.get("timestamp", 0))
-    finally:
-        # 清理临时帧文件
-        shutil.rmtree(frames_dir, ignore_errors=True)
-
-    t_llm = time.perf_counter() - t_start - t_extract - t_motion
-
-    stats = {
-        "video_duration_sec": round(duration, 1),
-        "total_frames": len(frames),
-        "motion_frames": len(motion_frames),
-        "motion_pct": round(len(motion_frames) / max(len(motion_results), 1) * 100, 1),
-        "llm_calls": llm_calls,
-        "extract_sec": round(t_extract, 1),
-        "motion_sec": round(t_motion, 1),
-        "llm_sec": round(t_llm, 1),
-        "total_sec": round(time.perf_counter() - t_start, 1),
-    }
-
-    return {
-        "timeline": timeline,
-        "alerts": alerts,
-        "interventions": intervention_mgr.interventions,
-        "stats": stats,
-    }
+    return llm_calls, intervention_mgr.interventions

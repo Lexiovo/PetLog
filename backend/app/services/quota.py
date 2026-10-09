@@ -23,7 +23,7 @@ KIND_LABEL = {
     "vision": "AI 图像识别",
     "report": "AI 健康周报",
     "explain": "AI 告警解读",
-    "vlog": "Vlog 集锦生成",
+    # vlog 集锦生成不限次数（generate 不调 LLM，成本由 LLM_DAILY_BUDGET 硬顶）
 }
 
 
@@ -36,8 +36,6 @@ def daily_limit(kind: str, is_test: bool) -> int:
         base = settings.QUOTA_INSIGHT_PER_DAY
     elif kind == "climate":
         base = settings.QUOTA_CLIMATE_PER_DAY
-    elif kind == "vlog":
-        base = settings.QUOTA_VLOG_PER_DAY
     else:  # AI 工具箱（问诊/识别/周报/解读）共用一档
         base = settings.QUOTA_AI_EXTRA_PER_DAY
     return base * settings.QUOTA_TEST_MULTIPLIER if is_test else base

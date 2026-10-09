@@ -187,9 +187,11 @@ def seed_if_empty(db: Session) -> None:
         db.add(models.CareStatus(pet_id=p["id"], emoji=st["emoji"], label=st["label"],
                                  behavior=st["behavior"], source="AI 行为识别", updated_at=now_iso))
         for a in ALERTS[p["id"]]:
-            db.add(models.Alert(pet_id=p["id"], dismissed=False, **a))
+            db.add(models.Alert(pet_id=p["id"], dismissed=False, source="demo",
+                                date=datetime.now().date().isoformat(), **a))
         for t in TIMELINE[p["id"]]:
-            db.add(models.TimelineEvent(pet_id=p["id"], **t))
+            db.add(models.TimelineEvent(pet_id=p["id"],
+                                        date=datetime.now().date().isoformat(), **t))
         db.add(models.PetSootheActive(pet_id=p["id"], option_id="music" if p["id"] == "cola" else None))
 
     db.commit()

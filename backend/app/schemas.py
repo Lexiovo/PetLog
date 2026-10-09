@@ -156,6 +156,69 @@ class TimelineEventOut(TimelineEventIn):
     id: str
 
 
+# ---------------------------------------------------------------- 行为分析 / Vlog
+# 契约以 src/mock/types.ts 的 BehaviorAnalysis / BehaviorEntry 为准（camelCase 输出）
+class BehaviorEntryOut(CamelModel):
+    """行为分析单条结果（段落级）"""
+
+    timestamp: float
+    time_str: str
+    behavior: str
+    category: str
+    confidence: float
+    description: str
+    alert: bool
+    alert_level: str
+    highlight_score: int
+
+
+class AnalysisStatsOut(CamelModel):
+    video_duration_sec: float
+    llm_calls: int
+    motion_pct: float
+    total_sec: float
+    segment_count: int = 0
+    key_point_count: int = 0
+    vision_sec: float = 0
+
+
+class BehaviorAnalysisOut(CamelModel):
+    """POST /vlog/analyze?wait=true 与 GET /vlog/analysis 的 analysis 字段"""
+
+    timeline: list[BehaviorEntryOut]
+    alerts: list[AlertOut]
+    interventions: list[dict]
+    stats: AnalysisStatsOut
+
+
+class AnalysisJobOut(CamelModel):
+    """任务启动响应 / 轮询状态（analysis 仅 done 时非空）"""
+
+    job_id: str
+    status: str  # pending | running | done | failed
+    pet_id: str
+    day: str
+    error: str = ""
+    analysis: Optional[BehaviorAnalysisOut] = None
+
+
+class AnalyzeIn(CamelModel):
+    pet_id: str
+
+
+class VlogGenerateOut(CamelModel):
+    """POST /vlog/generate — 全 camelCase（前端 vlogAnalyzer.ts 同步解析）"""
+
+    clips: list[dict]
+    video_url: str
+    total_sec: float
+    clip_count: int
+    timeline: list[BehaviorEntryOut] = []
+    alerts: list[AlertOut] = []
+    interventions: list[dict] = []
+    vlog: dict = {}
+
+
 class SootheOptionOut(CamelModel):
     id: str
     emoji: str

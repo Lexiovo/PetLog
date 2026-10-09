@@ -1,97 +1,137 @@
 #!/usr/bin/env python3
 """
-测试新剪辑规则 + 完整 Vlog 生成 pipeline
-规则：单片段 5-10s，最多 5 段，总 30-60s
+Vlog 全链路烟测（手动跑，不在 CI）：一天素材 → 视觉扫描 → 切段 → LLM 打标 → 时间线 → 集锦剪辑
+
+用法：
+    cd PetLog
+    python3 test_vlog_pipeline.py [素材目录，默认 backend/videos/day]
+
+素材：目录下按文件名 HH_MM.mp4 命名的短视频（18_34.mp4 = 18:34 发生），模拟一天监控。
+依赖环境变量 MIMO_API_KEY（或 backend/.env）；LLM 按预算选段调用。
 """
-import sys
 import os
-sys.path.insert(0, os.path.dirname(__file__))
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "backend"))
 os.chdir(os.path.dirname(__file__))
 
-# 直接设置环境变量（使用测试 key）
-os.environ["MIMO_API_KEY"] = "sk-REDACTED-REDACTED-REDACTED"
-os.environ["MIMO_BASE_URL"] = "https://llm-gateway.example.internal"
-os.environ["MIMO_MODEL"] = "xiaomi/mimo-v2-omni"
+from pathlib import Path  # noqa: E402
 
-from backend.app.services.cat_monitor import analyze_video
-from backend.app.services.video_editor import select_highlight_clips, generate_daily_vlog
+from backend.app.config import settings  # noqa: E402
+from backend.app.services import llm_budget, segmenter, video_editor, vision  # noqa: E402
+from backend.app.services.behavior_pipeline import (  # noqa: E402
+    _enrich_key_point, _enrich_segment, build_analysis_result, discover_sources,
+)
+from backend.app.services.cat_monitor import encode_frame, label_segments  # noqa: E402
 
-VIDEO = "../../videos/test2.mp4"  # 4min test video
+DAY_DIR = sys.argv[1] if len(sys.argv) > 1 else "backend/videos/day"
+OUTPUT_DIR = "backend/output"
 
-def main():
+
+def main() -> int:
     print("═" * 60)
-    print("🐱 Vlog 生成 pipeline 测试（新剪辑规则）")
-    print("   规则: 5-10s/段, 最多5段, 总30-60s")
+    print("🐱 Vlog 全链路烟测（快慢分离：视觉 → 规则切段 → LLM 打标 → 集锦）")
+    print(f"   素材: {DAY_DIR}")
     print("═" * 60)
 
-    # Step1: 行为分析
-    print(f"\n🧠 Step1: 行为分析...")
-    analysis = analyze_video(VIDEO)
-    stats = analysis["stats"]
-    print(f"   视频: {stats['video_duration_sec']}s | LLM调用: {stats['llm_calls']}次")
-    print(f"   时间线: {len(analysis['timeline'])}个分析点")
-    print(f"   告警: {len(analysis['alerts'])}条")
-    print(f"   干预: {len(analysis['interventions'])}次")
+    paths = sorted(
+        str(p) for p in Path(DAY_DIR).iterdir()
+        if p.suffix.lower() in (".mp4", ".mov", ".m4v", ".avi", ".mkv")
+    ) if Path(DAY_DIR).is_dir() else [DAY_DIR]
+    sources = discover_sources(paths)
+    print(f"   视频 {len(sources)} 段 | {sources[0]['start_sec']/3600:.2f}h - {sources[-1]['start_sec']/3600:.2f}h")
 
-    # Step2: 展示行为时间线
-    print(f"\n📋 行为时间线:")
-    print(f"{'─'*55}")
-    for t in analysis["timeline"]:
-        icon = {"info": "✅", "warning": "🟡", "critical": "🔴"}.get(t.get("alert_level", "info"), "❓")
-        score = t.get("highlight_score", 0)
-        stars = "⭐" * score if score > 0 else "—"
-        print(f"  {t['time_str']:>6}  {icon} {t['behavior']:>14} {stars}  {t.get('description','')[:35]}")
+    # Step1+2: 逐源视觉扫描 + 切段
+    print("\n🔍 Step1-2: 视觉扫描 + 切段...")
+    segments, key_points = [], []
+    for source in sources:
+        samples = vision.scan_video(source["path"])
+        if not samples:
+            continue
+        segs, kps = segmenter.segmentize(samples, clip_mode=source.get("clip_mode"))
+        for seg in segs:
+            _enrich_segment(seg, source, samples[-1].t)
+        for kp in kps:
+            _enrich_key_point(kp, source)
+        segments.extend(segs)
+        key_points.extend(kps)
+    segments.sort(key=lambda s: s["start_sec"])
+    key_points.sort(key=lambda k: k["t"])
+    print(f"   段落 {len(segments)} | 关键点 {len(key_points)}")
+    for seg in segments:
+        print(f"   [{seg['start_hhmm']}] {seg['behavior']:>8} e={seg['motion_energy']:.2f} "
+              f"{os.path.basename(seg['video_path'])}")
 
-    # Step3: 测试新剪辑规则
-    print(f"\n🎞️  Step2: 精彩片段筛选（新规则）...")
-    from backend.app.services.video_editor import get_video_duration
-    video_dur = get_video_duration(VIDEO)
-    clips = select_highlight_clips(analysis["timeline"], video_dur)
+    # Step3: 预算选段 + LLM 打标
+    print("\n🧠 Step3: LLM 打标（预算内选段）...")
+    selected = llm_budget.select_segments_for_llm(segments, key_points)
+    print(f"   选中 {len(selected)} 段（预算 {settings.LLM_DAILY_BUDGET} 次/天）")
 
-    print(f"   筛选出 {len(clips)} 个片段:")
-    total = 0
-    for i, c in enumerate(clips):
-        dur = c["end"] - c["start"]
-        total += dur
-        print(f"     {i+1}. [{c['start']:.1f}s-{c['end']:.1f}s] ({dur:.0f}s) score={c['score']} {c['behavior']}")
-    print(f"   总时长: {total:.0f}s {'✅' if 25 <= total <= 65 else '⚠️ 超出30-60s范围'}")
+    frames_by_seg = {}
+    import shutil
+    import tempfile
 
-    # Step4: 生成完整 Vlog
-    print(f"\n✂️  Step3: 剪辑拼接 + 配乐...")
-    vlog = generate_daily_vlog(VIDEO, analysis["timeline"], output_dir="../../output")
+    tmp = tempfile.mkdtemp(prefix="petlog_smoke_")
+    try:
+        for seg, bucket in selected:
+            v_base = seg.get("video_base_sec", 0)
+            start = seg["start_sec"] - v_base
+            end = seg["end_sec"] - v_base
+            n = settings.LLM_FRAMES_PER_CALL
+            stamps = [start + (end - start) * (i + 1) / (n + 1) for i in range(n)] if end > start else [start]
+            paths_t = vision.extract_frames_at(seg["video_path"], stamps, out_dir=tmp)
+            frames_by_seg[seg["id"]] = [encode_frame(p) for _, p in paths_t]
+        llm_calls, interventions = label_segments(segments, selected, frames_by_seg)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    print(f"   LLM 实际调用 {llm_calls} 次 | 干预 {len(interventions)} 次")
 
-    print(f"\n{'═'*60}")
-    print("📊 测试结果")
-    print(f"{'═'*60}")
-    print(f"  片段数:   {vlog['clip_count']}个 (限制≤5)")
-    print(f"  总时长:   {vlog['total_sec']}s (目标30-60s)")
-    print(f"  输出文件: {vlog['output_path']}")
+    # Step4: 时间线 / 告警（落库形态预览）
+    fake_run = type("R", (), {
+        "segments": segments, "key_points": key_points,
+        "interventions": interventions,
+        "stats": {"video_duration_sec": 0, "llm_calls": llm_calls,
+                  "motion_pct": 0, "total_sec": 0,
+                  "segment_count": len(segments), "key_point_count": len(key_points)},
+    })()
+    result = build_analysis_result(fake_run)
+    print(f"\n📋 Step4: 行为时间线 ({len(result['timeline'])} 条)")
+    for e in result["timeline"]:
+        icon = "🔴" if e["alert_level"] == "critical" else "🟡" if e["alert"] else "✅"
+        stars = "⭐" * e["highlight_score"] if e["highlight_score"] else "—"
+        print(f"   {e['time_str']} {icon} {e['behavior']:>14} {stars} {e['description'][:36]}")
+    print(f"\n🚨 告警 ({len(result['alerts'])} 条)")
+    for a in result["alerts"]:
+        print(f"   [{a['time']}] {a['level']}: {a['title']} — {a['desc'][:36]}")
 
-    # 检查文件
-    if os.path.exists(vlog["output_path"]):
-        size = os.path.getsize(vlog["output_path"]) / 1024
-        print(f"  文件大小: {size:.0f}KB")
-        print(f"  ✅ Vlog 生成成功")
-    else:
-        print(f"  ❌ 输出文件不存在")
+    # Step5: 关键点选片 + 多源 ffmpeg 集锦
+    print("\n🎬 Step5: 集锦剪辑（多源切片）...")
+    vlog = video_editor.generate_daily_vlog(segments, key_points, OUTPUT_DIR)
+    total = sum(c["end"] - c["start"] for c in vlog["clips"])
+    print(f"   片段 {vlog['clip_count']} 个 | 总时长 {total:.0f}s | 输出 {vlog['output_path']}")
+    for c in vlog["clips"]:
+        hh = int(c["start"]) // 3600
+        mm = int(c["start"]) % 3600 // 60
+        print(f"   [{hh:02d}:{mm:02d}] {os.path.basename(c.get('video_path', '')):>12} "
+              f"score={c['score']} {c['behavior']}")
 
-    # 验证剪辑规则
-    print(f"\n📏 剪辑规则验证:")
-    print(f"{'─'*55}")
-    for i, c in enumerate(clips):
-        dur = c["end"] - c["start"]
-        status = "✅" if 5 <= dur <= 10 else "⚠️"
-        print(f"  片段{i+1}: {dur:.0f}s {status} {'(5-10s)' if 5<=dur<=10 else '(超出5-10s)'}")
+    # 校验（只打印）
+    ok = True
+    if not (30 <= total <= 60):
+        print(f"   ⚠️ 总时长 {total:.0f}s 不在 30-60s"); ok = False
+    for c in vlog["clips"]:
+        if not (1 <= c["end"] - c["start"] <= 10):
+            print(f"   ⚠️ 片段时长越界: {c}"); ok = False
+    if llm_calls > settings.LLM_DAILY_BUDGET:
+        print("   ⚠️ LLM 调用超预算"); ok = False
+    times = [e["time_str"] for e in result["timeline"]]
+    if times != sorted(times):
+        print("   ⚠️ 时间线未按时间排序"); ok = False
 
-    clip_count_ok = len(clips) <= 5
-    total_ok = 25 <= total <= 65
-    all_durations_ok = all(5 <= (c["end"]-c["start"]) <= 10 for c in clips)
+    print("\n" + "═" * 60)
+    print("✅ 烟测完成" if ok else "❌ 烟测有问题（见上方 ⚠️）")
+    return 0 if ok else 1
 
-    print(f"\n  片段数≤5:     {'✅' if clip_count_ok else '❌'} ({len(clips)}个)")
-    print(f"  总时长30-60s: {'✅' if total_ok else '⚠️'} ({total:.0f}s)")
-    print(f"  单段5-10s:    {'✅' if all_durations_ok else '⚠️'}")
-
-    return 0
 
 if __name__ == "__main__":
     sys.exit(main())

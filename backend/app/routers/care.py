@@ -102,11 +102,20 @@ def dismiss_alert(alert_id: str, db: Session = Depends(get_db), user: models.Use
 
 # ---------------------------------------------------------------- 时间线
 @router.get("/pets/{pet_id}/timeline", response_model=list[TimelineEventOut])
-def list_timeline(pet_id: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+def list_timeline(
+    pet_id: str,
+    date: str = "",  # YYYY-MM-DD 过滤；默认今日；"all" 不过滤
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
     get_owned_pet(db, user, pet_id)
-    rows = (
-        db.query(TimelineEvent).filter_by(pet_id=pet_id).order_by(TimelineEvent.time.desc()).all()
-    )
+    q = db.query(TimelineEvent).filter_by(pet_id=pet_id)
+    if date == "all":
+        pass
+    else:
+        day = date or datetime.now().date().isoformat()
+        q = q.filter(TimelineEvent.date == day)
+    rows = q.order_by(TimelineEvent.date.desc(), TimelineEvent.time.desc()).all()
     return [
         TimelineEventOut(id=t.id, time=t.time, type=t.type, icon=t.icon, act=t.act, source=t.source)
         for t in rows
@@ -117,7 +126,13 @@ def list_timeline(pet_id: str, db: Session = Depends(get_db), user: models.User 
 def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
     get_owned_pet(db, user, pet_id)
     evt = TimelineEvent(
-        pet_id=pet_id, time=body.time, type=body.type, icon=body.icon, act=body.act, source=body.source
+        pet_id=pet_id,
+        date=datetime.now().date().isoformat(),
+        time=body.time,
+        type=body.type,
+        icon=body.icon,
+        act=body.act,
+        source=body.source,
     )
     db.add(evt)
     db.commit()
