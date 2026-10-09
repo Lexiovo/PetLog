@@ -11,9 +11,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app ./app
 
-# 内置 Demo 测试视频（Vlog 集锦生成用，与 assets/test_video.mp4 同一文件）
-# 后续接摄像头视频流后可移除，改由 TEST_VIDEO_PATH / 云存储提供
-COPY videos/test2.mp4 /app/videos/test2.mp4
+# 内置一天素材（文件名 HH_MM.mp4 = 墙钟时刻，如 18_34.mp4 = 18:34）
+# 后续接摄像头视频流后可移除，改由 TEST_VIDEO_DIR / 云存储提供
+COPY videos/day /app/videos/day
 
 # 输出目录（Vlog 集锦视频，容器部署时挂载持久化卷）
 RUN mkdir -p /app/output

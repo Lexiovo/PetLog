@@ -36,7 +36,7 @@ services:
       - VLOG_TOTAL_MIN_SEC=${VLOG_TOTAL_MIN_SEC:-30}
       - VLOG_TOTAL_MAX_SEC=${VLOG_TOTAL_MAX_SEC:-60}
       # 集锦生成不限次数（generate 只读分析快照+ffmpeg）；LLM 成本由 LLM_DAILY_BUDGET 硬顶
-      - TEST_VIDEO_PATH=${TEST_VIDEO_PATH:-}
+      - TEST_VIDEO_DIR=${TEST_VIDEO_DIR:-}
     volumes:
       - api-data:/app/data
       - api-output:/app/output

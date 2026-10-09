@@ -36,11 +36,13 @@ class FrameSample:
 class MotionDetector:
     """MOG2 背景差分运动检测，纯 CPU ~2ms/帧（320x180）"""
 
-    def __init__(self, history: int = 500, var_threshold: float = 25):
+    def __init__(self, history: int = 500, var_threshold: float = 25, warmup_frames: int = 30):
         self.bg_subtractor = cv2.createBackgroundSubtractorMOG2(
             history=history, varThreshold=var_threshold, detectShadows=False
         )
         self._frame_count = 0
+        # 背景学习预热：短视频（~7s 一天素材片段）采样点不足 30，预热必须自适应
+        self._warmup = max(2, warmup_frames)
 
     def detect(self, frame: np.ndarray) -> tuple[float, bool]:
         """输入 BGR 帧 → (motion_ratio, has_motion)"""
@@ -49,7 +51,7 @@ class MotionDetector:
         self._frame_count += 1
 
         # 前几帧学习背景，不判定
-        if self._frame_count < 30:
+        if self._frame_count < self._warmup:
             return 0.0, False
 
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
@@ -117,16 +119,20 @@ def iter_sample_frames(video_path: str, sample_fps: float) -> Iterator[tuple[flo
 
 
 def scan_video(video_path: str, sample_fps: float | None = None) -> list[FrameSample]:
-    """长视频全量视觉扫描：逐采样帧出指标（不落帧文件）。
+    """视频全量视觉扫描：逐采样帧出指标（不落帧文件）。
 
     长视频示例：24h @ 2fps ≈ 17 万帧 × ~2ms ≈ 6 分钟纯 CPU，零 API 成本。
+    短视频（一天素材片段 ~7s）自动缩短背景学习预热，否则整段都在「学背景」永远无运动。
     """
     fps = sample_fps or settings.VISION_SAMPLE_FPS
-    motion_det = MotionDetector()
+    duration = get_video_duration(video_path)
+    expected = max(1, int(duration * fps))
+    warmup = min(30, max(2, expected // 5))
+    motion_det = MotionDetector(warmup_frames=warmup)
     cat_det = CatPresenceDetector()
     samples: list[FrameSample] = []
 
-    logger.info(f"视觉扫描开始: {video_path} (采样 {fps}fps)")
+    logger.info(f"视觉扫描开始: {video_path} ({duration:.1f}s, 采样 {fps}fps, 预热 {warmup})")
     for t, frame in iter_sample_frames(video_path, fps):
         motion_ratio, has_motion = motion_det.detect(frame)
         cat_ratio, has_cat = cat_det.detect(frame)
@@ -141,6 +147,14 @@ def scan_video(video_path: str, sample_fps: float | None = None) -> list[FrameSa
         )
     logger.info(f"视觉扫描完成: {len(samples)} 个采样点")
     return samples
+
+
+def get_video_duration(video_path: str) -> float:
+    """视频时长（秒）"""
+    out = subprocess.check_output(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", video_path]
+    ).decode().strip()
+    return float(out)
 
 
 def extract_frames_at(

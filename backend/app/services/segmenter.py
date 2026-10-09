@@ -7,12 +7,21 @@
 
 实时流留缝：segmentize 输入是「按时间递增的样本序列」，流式源只需持续喂样本。
 """
+import itertools
+
 from ..config import settings
 
 # segment["behavior"] 的规则标注取值（LLM 可覆盖为完整行为词表）
 RULE_ACTIVE = "playing"
 RULE_REST = "resting"
 RULE_STATIC = "inactive"
+
+# 段 ID 全局计数（跨视频/跨调用唯一；重号会让预算选段去重、LLM 帧缓存互相覆盖）
+_SEG_SEQ = itertools.count(1)
+
+
+def _next_seg_id() -> str:
+    return f"seg_{next(_SEG_SEQ):04d}"
 
 
 def _norm_energy(samples: list) -> list[float]:
@@ -94,6 +103,59 @@ def _split_run_at_valleys(run: list[int], energy: list[float], samples: list, ma
     return [p for p in parts if p]
 
 
+def _segmentize_clip(
+    samples: list, energy: list[float], prominence: float, spike_r: float
+) -> tuple[list[dict], list[dict]]:
+    """离散短视频片段：整段即一个事件（趴着不动也是一行「休息」），关键点照常提取。"""
+    start_t, end_t = samples[0].t, samples[-1].t
+    duration = max(end_t - start_t, 0.1)
+    motion_energy = round(sum(energy) / len(energy), 4)
+    peak_energy = round(max(energy), 4)
+    cat_presence = round(sum(s.cat_ratio for s in samples) / len(samples), 4)
+    active_frac = sum(1 for s in samples if s.has_motion) / len(samples)
+
+    key_points: list[dict] = []
+    for i in _find_peaks(energy, prominence):
+        key_points.append({"t": samples[i].t, "kind": "motion_peak", "motion_energy": energy[i]})
+    for i in _find_spikes(energy, spike_r):
+        key_points.append({"t": samples[i].t, "kind": "motion_spike", "motion_energy": energy[i]})
+    if not key_points:
+        # 无峰值也留一个锚点（集锦以片段最高能处为中心）
+        best = max(range(len(energy)), key=lambda i: energy[i])
+        key_points.append({"t": samples[best].t, "kind": "motion_peak", "motion_energy": energy[best]})
+
+    hist = [0.0] * 10
+    counts = [0] * 10
+    for i, s in enumerate(samples):
+        b = min(9, int((s.t - start_t) / duration * 10)) if duration > 0 else 0
+        hist[b] += energy[i]
+        counts[b] += 1
+    hist = [round(hist[b] / counts[b], 3) if counts[b] else 0.0 for b in range(10)]
+
+    seg = {
+        "id": _next_seg_id(),
+        "start_sec": round(start_t, 1),
+        "end_sec": round(end_t, 1),
+        "duration_sec": round(duration, 1),
+        "motion_energy": motion_energy,
+        "peak_energy": peak_energy,
+        "cat_presence": cat_presence,
+        "motion_hist": hist,
+        "behavior": RULE_ACTIVE if active_frac >= 0.35 else RULE_REST,
+        "label_source": "rule",
+        "alert": False,
+        "alert_level": "info",
+        "highlight_score": 0,
+    }
+    for kp in key_points:
+        kp["segment_id"] = seg["id"]
+    key_points.insert(0, {
+        "t": start_t, "kind": "segment_boundary", "motion_energy": energy[0],
+        "segment_id": seg["id"],
+    })
+    return [seg], key_points
+
+
 def segmentize(
     samples: list,
     gap_sec: float | None = None,
@@ -102,10 +164,15 @@ def segmentize(
     peak_prominence: float | None = None,
     spike_ratio: float | None = None,
     label_max_sec: float | None = None,
+    clip_mode: bool | None = None,
 ) -> tuple[list[dict], list[dict]]:
     """视觉样本 → (segments, key_points)。
 
-    规则：
+    clip_mode=True  —— 离散短视频片段（一天素材，文件名=墙钟）：整段即事件，出一行时间线。
+    clip_mode=False —— 连续录像：run 切段 + 最短段过滤 + 长静止异常检测。
+    clip_mode=None  —— 自动：整体时长 < SEGMENT_MIN_SEC 视为离散片段。
+
+    规则（连续模式）：
       1. has_motion 采样点合并为活动段，间隔 < SEGMENT_GAP_SEC 并段
       2. 超长段在能量谷底切成 ≤SEGMENT_LABEL_MAX_SEC 子段（细粒度时间线/标注）
       3. 短于 SEGMENT_MIN_SEC 的 run 降级为 motion_peak 关键点（不进时间线）
@@ -123,14 +190,16 @@ def segmentize(
         return [], []
 
     energy = _norm_energy(samples)
+    span = samples[-1].t - samples[0].t
+    if clip_mode is None:
+        clip_mode = span < min_len
+    if clip_mode:
+        return _segmentize_clip(samples, energy, prominence, spike_r)
     segments: list[dict] = []
     key_points: list[dict] = []
-    seg_seq = 0
 
     def _new_id() -> str:
-        nonlocal seg_seq
-        seg_seq += 1
-        return f"seg_{seg_seq:04d}"
+        return _next_seg_id()
 
     # ── 活动段（高密度活动的超长 run 谷底切分，一段 = 一次 LLM = 一行时间线）──
     all_peaks = _find_peaks(energy, prominence)

@@ -84,7 +84,10 @@ class Settings:
     VLOG_TOTAL_MAX_SEC: int = int(os.getenv("VLOG_TOTAL_MAX_SEC", "60")) # 集锦总时长上限
 
     # ---------------------------------------------------------------- 测试视频（Demo 用，后续接摄像头替换）
-    TEST_VIDEO_PATH: str = os.getenv("TEST_VIDEO_PATH", "")  # 空则用默认测试视频
+    # 一天素材：目录下按文件名 HH_MM.mp4 命名的短视频（如 18_34.mp4 = 18:34 发生），
+    # 空则用镜像内置 backend/videos/day/；TEST_VIDEO_PATH 为单文件旧模式（兼容）
+    TEST_VIDEO_DIR: str = os.getenv("TEST_VIDEO_DIR", "")  # 空则用默认 day 目录
+    TEST_VIDEO_PATH: str = os.getenv("TEST_VIDEO_PATH", "")  # 单文件模式（legacy）
 
     # ---------------------------------------------------------------- 传统视觉（CPU，无深度学习模型）
     # 快层全天扫长视频：MOG2 背景差分 + HSV 猫在场（hybrid_monitor 原型移植）

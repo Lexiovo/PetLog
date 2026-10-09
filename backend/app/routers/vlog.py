@@ -30,21 +30,44 @@ OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
-def _get_test_video() -> Path:
-    """获取分析视频路径（配置优先；后续接摄像头视频流时在此替换来源）"""
-    if settings.TEST_VIDEO_PATH:
+def _get_source_videos() -> list[dict]:
+    """一天素材源：目录下按文件名 HH_MM.mp4 命名的短视频（18_34 = 18:34 发生）。
+
+    解析顺序：TEST_VIDEO_DIR → 内置 videos/day/ →（legacy）TEST_VIDEO_PATH 单文件。
+    返回 [{"path", "start_sec", "clip_mode"}]，按墙钟排序；目录素材为离散片段模式。
+    """
+    candidates: list[Path] = []
+    clip_mode = True  # 目录素材 = 离散片段；legacy 单文件 = 连续录像
+
+    def _collect(d: Path) -> list[Path]:
+        if not d.is_dir():
+            return []
+        return sorted(
+            f for f in d.iterdir()
+            if f.suffix.lower() in (".mp4", ".mov", ".m4v", ".avi", ".mkv")
+        )
+
+    if settings.TEST_VIDEO_DIR:
+        d = Path(settings.TEST_VIDEO_DIR)
+        candidates = _collect(d)
+        if not candidates:
+            raise HTTPException(status_code=503, detail=f"配置的视频目录为空或不存在: {d}")
+    else:
+        bundled = Path(__file__).resolve().parent.parent.parent / "videos" / "day"
+        candidates = _collect(bundled)
+
+    if not candidates and settings.TEST_VIDEO_PATH:
+        # legacy 单文件模式（旧测试视频）
         p = Path(settings.TEST_VIDEO_PATH)
-        if p.exists():
-            return p
-        raise HTTPException(status_code=503, detail=f"配置的测试视频不存在: {p}")
-    bundled = Path(__file__).resolve().parent.parent.parent / "videos" / "test2.mp4"
-    if bundled.exists():
-        return bundled
-    for parent in Path(__file__).resolve().parents:
-        candidate = parent / "videos" / "test2.mp4"
-        if candidate.exists():
-            return candidate
-    raise HTTPException(status_code=503, detail="测试视频未配置，且默认路径不存在")
+        if not p.exists():
+            raise HTTPException(status_code=503, detail=f"配置的测试视频不存在: {p}")
+        candidates = [p]
+        clip_mode = False
+
+    if not candidates:
+        raise HTTPException(status_code=503, detail="未找到一天素材（videos/day/ 或 TEST_VIDEO_DIR）")
+
+    return behavior_pipeline.discover_sources([str(p) for p in candidates], clip_mode=clip_mode)
 
 
 class InterventionInstruction(BaseModel):
@@ -79,7 +102,7 @@ def analyze_video(
         raise HTTPException(status_code=400, detail="缺少 petId")
     get_owned_pet(db, user, pet_id)  # 归属校验，无权/不存在统一 404
 
-    video = _get_test_video()
+    sources = _get_source_videos()
     day = behavior_pipeline.behavior_store.today()
 
     run = behavior_pipeline.get_run(db, pet_id, day)
@@ -93,7 +116,7 @@ def analyze_video(
 
     if wait:
         # 同步路径：测试/短视频用
-        result = behavior_pipeline.run_analysis(db, pet_id, str(video), day)
+        result = behavior_pipeline.run_analysis(db, pet_id, sources, day)
         run = behavior_pipeline.get_run(db, pet_id, day)
         return AnalysisJobOut(
             job_id=run.id if run else "",
@@ -105,11 +128,12 @@ def analyze_video(
 
     # 后台任务：先置 running 状态行再返回；run_job 自开 session（请求 session 不跨线程复用）
     run = behavior_pipeline.behavior_store.upsert_run(
-        db, pet_id, day, str(video),
-        status="running", video_start_hhmm=settings.ANALYSIS_DAY_START,
+        db, pet_id, day, sources[0]["path"],
+        status="running",
+        video_start_hhmm=behavior_pipeline.behavior_store.sec_to_hhmm(sources[0]["start_sec"]),
     )
     db.commit()
-    background.add_task(behavior_pipeline.run_job, pet_id, str(video), day)
+    background.add_task(behavior_pipeline.run_job, pet_id, sources, day)
     return AnalysisJobOut(job_id=run.id, status="running", pet_id=pet_id, day=day, error="")
 
 
@@ -168,16 +192,23 @@ def generate_vlog(
     if run is None or run.status != "done":
         raise HTTPException(status_code=409, detail="请先进行 AI 行为分析")
 
-    video = Path(run.video_path) if run.video_path else _get_test_video()
-    if not video.exists():
-        video = _get_test_video()
+    # 快照里的源视频路径可能随部署环境变化（本地/容器）：文件不在时按文件名回查素材目录
+    segments = run.segments or []
+    for seg in segments:
+        p = Path(seg.get("video_path", ""))
+        if not p.is_file():
+            name = p.name
+            for source in _get_source_videos():
+                if Path(source["path"]).name == name:
+                    seg["video_path"] = source["path"]
+                    break
 
     try:
         t0 = time.time()
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
         vlog_result = video_editor.generate_daily_vlog(
-            str(video), run.segments or [], run.key_points or [],
-            str(OUTPUT_DIR), add_bgm=add_bgm, output_name=output_name,
+            segments, run.key_points or [], str(OUTPUT_DIR),
+            add_bgm=add_bgm, output_name=output_name,
         )
 
         video_url = f"/api/vlog/video/{output_name}"

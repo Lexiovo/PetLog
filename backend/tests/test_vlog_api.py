@@ -27,9 +27,15 @@ def samples_for(duration=600, step=5):
 
 @pytest.fixture()
 def fake_pipeline(monkeypatch):
-    """拦截视觉/LLM/剪辑：管线跑真逻辑，外部依赖全假。"""
+    """拦截视觉/LLM/剪辑/素材发现：管线跑真逻辑，外部依赖全假。"""
     calls = {"llm": 0, "generate": 0}
 
+    # 一天素材发现：两段假视频（08:00 / 12:00 墙钟）
+    monkeypatch.setattr(
+        "app.routers.vlog._get_source_videos",
+        lambda: [{"path": "/tmp/fake_08_00.mp4", "start_sec": 8 * 3600.0},
+                 {"path": "/tmp/fake_12_00.mp4", "start_sec": 12 * 3600.0}],
+    )
     monkeypatch.setattr(behavior_pipeline.vision, "scan_video",
                         lambda p, sample_fps=None: samples_for())
     monkeypatch.setattr(behavior_pipeline.vision, "extract_frames_at",
@@ -47,10 +53,12 @@ def fake_pipeline(monkeypatch):
 
     monkeypatch.setattr(behavior_pipeline.cat_monitor, "call_mimo", fake_mimo)
 
-    def fake_generate(video_path, segments, key_points, output_dir="output", add_bgm=True, output_name=None):
+    def fake_generate(segments, key_points, output_dir="output", fallback_video=None, add_bgm=True, output_name=None):
         calls["generate"] += 1
         return {
-            "clips": [{"start": 10.0, "end": 20.0, "score": 2, "behavior": "playing", "description": ""}],
+            "clips": [{"start": 8 * 3600.0 + 10, "end": 8 * 3600.0 + 20, "score": 2,
+                       "behavior": "playing", "description": "",
+                       "video_path": "/tmp/fake_08_00.mp4", "video_base_sec": 8 * 3600.0}],
             "output_path": f"{output_dir}/{output_name}",
             "total_sec": 10.0,
             "clip_count": 1,

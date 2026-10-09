@@ -29,12 +29,16 @@ def get_video_duration(video_path: str) -> float:
 
 
 def _heuristic_score(seg: dict, spike_inside: bool) -> int:
-    """未打标段的启发式精彩度：运动能越高越精彩；含突发 +1；规则级不给 3（3=LLM 确认异常）。"""
-    energy = min(1.0, seg.get("motion_energy", 0) * 3)  # 0.33 运动能即满档
-    score = min(2, 1 + round(2 * energy))
+    """未打标段的启发式精彩度（只在 LLM 未标注时使用）。
+
+    1=一般 2=精彩；按峰值运动能判（平均能会被少数活跃帧虚高），突发 +1；规则级不给 3。
+    """
+    peak = seg.get("peak_energy", seg.get("motion_energy", 0))
+    score = 2 if peak >= 0.5 else 1
     if spike_inside and score < 2:
         score = 2
-    return max(score, seg.get("highlight_score", 0) if seg.get("highlight_score", 0) < 3 else 2)
+    # 段上已有规则分（如长静止=2）可抬高，但永远到不了 LLM 才能给的 3
+    return max(score, min(2, seg.get("highlight_score", 0)))
 
 
 def _anchor_time(seg: dict, key_points: list[dict]) -> float:
@@ -112,8 +116,12 @@ def select_highlight_clips(
     if not candidates:
         return []
 
-    # 两轮选片：① score≥1 按分排序；② 不足 30s 时用其余关键点补足（分数只定优先级，关键点才是提取依据）
-    scored = sorted((c for c in candidates if c[1] >= 1), key=lambda x: (-x[1], x[2]))
+    # 两轮选片：① score≥1 按分排序（LLM 已知分优先于启发式估计）；
+    # ② 不足 30s 时用其余关键点补足（分数只定优先级，关键点才是提取依据）
+    scored = sorted(
+        (c for c in candidates if c[1] >= 1),
+        key=lambda x: (x[0].get("label_source") != "llm", -x[1], x[2]),
+    )
     unscored = sorted(
         (c for c in candidates if c[1] < 1),
         key=lambda x: (-x[0].get("peak_energy", 0), x[2]),
@@ -130,29 +138,35 @@ def select_highlight_clips(
             if total_duration >= total_target:
                 return
 
-            # 片段时长：score 越高取越长，5-10s；补位片取最长档以凑满 30s 下限
+            # 源片段范围（多源：每天一段一个文件；单源：整支视频）
+            v_base = seg.get("video_base_sec", 0.0)
+            v_dur = seg.get("video_duration_sec") or video_duration
+            v_start, v_end = v_base, v_base + v_dur
+
+            # 片段时长：score 越高取越长，5-10s；补位片取最长档；不超过源片段长度
             if fill:
                 clip_dur = clip_max
             else:
                 clip_dur = round(clip_min + (clip_max - clip_min) * min(score / 3.0, 1.0))
+            clip_dur = max(1, min(clip_dur, v_dur))
 
             # 关键点锚点居中；外扩 CLIP_PAD_SEC 避开段落无聊边缘，锚点夹回段内
             seg_start = seg.get("start_sec", anchor - clip_dur)
             seg_end = seg.get("end_sec", anchor + clip_dur)
-            lo = seg_start + settings.CLIP_PAD_SEC
-            hi = seg_end - settings.CLIP_PAD_SEC
+            lo = max(seg_start + settings.CLIP_PAD_SEC, v_start)
+            hi = min(seg_end - settings.CLIP_PAD_SEC, v_end - clip_dur)
             if hi > lo:
                 anchor = min(max(anchor, lo), hi)
 
-            start = max(0, anchor - clip_dur / 2)
-            end = min(video_duration, start + clip_dur)
-            start = max(0, end - clip_dur)  # 边界修正
+            start = max(v_start, anchor - clip_dur / 2)
+            end = min(v_end, start + clip_dur)
+            start = max(v_start, end - clip_dur)  # 边界修正
 
             # 总时长上限 60s（旧版只凑下限从未截断上限）
             if total_duration + (end - start) > total_max and total_duration >= total_min:
                 continue
 
-            # 检查与已选片段是否重叠
+            # 检查与已选片段是否重叠（同源视频内才有重叠问题；绝对时间天然区分跨源）
             overlap = False
             for sel in selected:
                 if start < sel["end"] + 1 and end > sel["start"] - 1:  # 间隔1s
@@ -167,6 +181,8 @@ def select_highlight_clips(
                 "score": score,
                 "behavior": seg.get("behavior", ""),
                 "description": seg.get("description", ""),
+                "video_path": seg.get("video_path", ""),
+                "video_base_sec": v_base,
             })
             total_duration += end - start
 
@@ -180,19 +196,20 @@ def select_highlight_clips(
 
 
 def clip_and_concat(
-    video_path: str,
     clips: list[dict],
     output_path: str,
+    fallback_video: str | None = None,
     add_bgm: bool = True,
     width: int = 1280,
 ) -> str:
     """
-    提取精彩片段并拼接成集锦视频
+    提取精彩片段并拼接成集锦视频（支持多源：每片段从各自源视频切）
 
     Args:
-        video_path: 源视频路径
-        clips: 片段列表 [{"start": float, "end": float}, ...]
+        clips: 片段列表 [{"start","end","video_path"?,"video_base_sec"?}, ...]
+               start/end 为「当天秒」；切片时刻 = start - video_base_sec（视频内相对时间）
         output_path: 输出路径
+        fallback_video: 片段未带 video_path 时的源视频（单源兼容）
         add_bgm: 是否添加背景音乐
         width: 输出宽度（高度自适应）
 
@@ -208,20 +225,25 @@ def clip_and_concat(
     try:
         # 逐段剪辑
         for i, clip in enumerate(clips):
+            src = clip.get("video_path") or fallback_video
+            if not src:
+                raise ValueError(f"片段 {clip} 缺少源视频")
+            base = clip.get("video_base_sec", 0.0)
             clip_path = os.path.join(tmp_dir, f"clip_{i:03d}.mp4")
+            ss = max(0.0, clip["start"] - base)  # 视频内相对时间
             dur = clip["end"] - clip["start"]
             _run_ffmpeg([
                 "ffmpeg", "-y",
-                "-ss", str(clip["start"]),
-                "-i", video_path,
-                "-t", str(dur),
+                "-ss", f"{ss:.2f}",
+                "-i", src,
+                "-t", f"{dur:.2f}",
                 "-vf", f"scale={width}:-2",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "23",
                 "-c:a", "aac", "-b:a", "128k",
                 clip_path,
             ])
             clip_files.append(clip_path)
-            logger.info(f"剪辑{i+1}: {dur:.0f}s → {os.path.getsize(clip_path)/1024:.0f}KB")
+            logger.info(f"剪辑{i+1}: {os.path.basename(src)} @{ss:.1f}s +{dur:.1f}s → {os.path.getsize(clip_path)/1024:.0f}KB")
 
         # 拼接
         concat_list = os.path.join(tmp_dir, "concat.txt")
@@ -278,10 +300,10 @@ def clip_and_concat(
 
 
 def generate_daily_vlog(
-    video_path: str,
     segments: list[dict],
     key_points: list[dict],
     output_dir: str = "output",
+    fallback_video: str | None = None,
     add_bgm: bool = True,
     output_name: str | None = None,
 ) -> dict:
@@ -289,10 +311,10 @@ def generate_daily_vlog(
     生成每日 Vlog 集锦（只读分析快照的段落/关键点，不触发 LLM）
 
     Args:
-        video_path: 源视频
-        segments: analysis_runs.segments 快照
+        segments: analysis_runs.segments 快照（带 video_path/video_base_sec，多源切片）
         key_points: analysis_runs.key_points 快照
         output_dir: 输出目录
+        fallback_video: 段落未带源视频时的单源视频（legacy）
         add_bgm: 是否加 BGM
         output_name: 输出文件名（不指定则自动生成唯一名）
 
@@ -300,13 +322,26 @@ def generate_daily_vlog(
         {"clips": [...], "output_path": str, "total_sec": float, "clip_count": int}
     """
     os.makedirs(output_dir, exist_ok=True)
-    video_duration = get_video_duration(video_path)
+
+    # 兜底时长：单源旧快照用整支视频；多源段落自带 video_duration_sec
+    video_duration = 0.0
+    for seg in segments:
+        video_duration = max(
+            video_duration,
+            seg.get("end_sec", 0) - seg.get("video_base_sec", 0) + seg.get("video_duration_sec", 0),
+        )
+    if not video_duration and fallback_video:
+        video_duration = get_video_duration(fallback_video)
 
     # 按视觉关键点选取精彩片段
     clips = select_highlight_clips(segments, key_points, video_duration)
     if not clips:
-        clips = [{"start": 0, "end": min(30, video_duration), "score": 1,
-                  "behavior": "daily", "description": "日常片段"}]
+        if fallback_video:
+            clips = [{"start": 0, "end": min(30, video_duration), "score": 1,
+                      "behavior": "daily", "description": "日常片段",
+                      "video_path": fallback_video, "video_base_sec": 0.0}]
+        else:
+            raise ValueError("没有可剪辑的片段，且无兜底源视频")
 
     # 输出文件名（唯一）
     if not output_name:
@@ -315,7 +350,7 @@ def generate_daily_vlog(
     output_path = os.path.join(output_dir, output_name)
 
     # 剪辑拼接
-    clip_and_concat(video_path, clips, output_path, add_bgm=add_bgm)
+    clip_and_concat(clips, output_path, fallback_video=fallback_video, add_bgm=add_bgm)
 
     total_sec = sum(c["end"] - c["start"] for c in clips)
     return {

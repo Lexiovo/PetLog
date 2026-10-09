@@ -69,15 +69,32 @@ def now_iso() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def video_hhmm(start_hhmm: str, sec: float) -> str:
-    """视频内秒 → 墙钟 HH:mm（ANALYSIS_DAY_START + 偏移）。"""
-    try:
-        h, m = start_hhmm.split(":")
-        base = int(h) * 60 + int(m)
-    except ValueError:
-        base = 0
-    total = base + int(sec) // 60
+def sec_to_hhmm(sec: float) -> str:
+    """当天秒 → HH:mm（跨日取模）。"""
+    total = int(sec) // 60
     return f"{(total // 60) % 24:02d}:{total % 60:02d}"
+
+
+def hhmm_to_sec(hhmm: str) -> float:
+    """HH:mm → 当天秒（解析失败返回 0）。"""
+    try:
+        h, m = hhmm.split(":")
+        return float(int(h) * 3600 + int(m) * 60)
+    except (ValueError, AttributeError):
+        return 0.0
+
+
+def video_hhmm(start_hhmm: str, sec: float) -> str:
+    """视频起点墙钟 + 视频内秒 → 墙钟 HH:mm。"""
+    return sec_to_hhmm(hhmm_to_sec(start_hhmm) + sec)
+
+
+def _seg_hhmm(seg: dict, which: str, video_start_hhmm: str = "00:00") -> str:
+    """段墙钟：优先快照预计算值，退回 start_hhmm 基准 + 相对秒。"""
+    precomputed = seg.get(f"{which}_hhmm")
+    if precomputed:
+        return precomputed
+    return video_hhmm(video_start_hhmm, seg.get(f"{which}_sec", 0))
 
 
 def map_behavior(behavior: str, description: str = "") -> tuple[str, str, str]:
@@ -156,7 +173,7 @@ def fail_run(db: Session, run: AnalysisRun, error: str) -> None:
 
 
 # ─── 展示行写穿 ─────────────────────────────────────────────────────────────
-def write_timeline_events(db: Session, pet_id: str, day: str, segments: list[dict], video_start_hhmm: str) -> int:
+def write_timeline_events(db: Session, pet_id: str, day: str, segments: list[dict], video_start_hhmm: str = "00:00") -> int:
     """段落 → timeline_events 展示行（替换当日 source='ai' 行）。返回写入条数。"""
     db.query(TimelineEvent).filter(
         TimelineEvent.pet_id == pet_id,
@@ -166,8 +183,8 @@ def write_timeline_events(db: Session, pet_id: str, day: str, segments: list[dic
 
     count = 0
     for seg in segments:
-        start_hhmm = video_hhmm(video_start_hhmm, seg.get("start_sec", 0))
-        end_hhmm = video_hhmm(video_start_hhmm, seg.get("end_sec", 0))
+        start_hhmm = _seg_hhmm(seg, "start", video_start_hhmm)
+        end_hhmm = _seg_hhmm(seg, "end", video_start_hhmm)
         type_, icon, _ = map_behavior(seg.get("behavior", "resting"), seg.get("description", ""))
         db.add(
             TimelineEvent(
@@ -186,7 +203,7 @@ def write_timeline_events(db: Session, pet_id: str, day: str, segments: list[dic
     return count
 
 
-def write_alerts(db: Session, pet_id: str, day: str, segments: list[dict], video_start_hhmm: str) -> int:
+def write_alerts(db: Session, pet_id: str, day: str, segments: list[dict], video_start_hhmm: str = "00:00") -> int:
     """alert 段 → alerts 表（替换当日 source='ai' 行）。返回写入条数。"""
     db.query(Alert).filter(
         Alert.pet_id == pet_id,
@@ -204,7 +221,7 @@ def write_alerts(db: Session, pet_id: str, day: str, segments: list[dict], video
         desc = (seg.get("description") or "").strip()
         if not desc:
             desc = f"规则检测：{BEHAVIOR_ZH.get(behavior, '异常')}（{int(seg.get('duration_sec', 0) // 60)} 分钟）"
-        start_hhmm = video_hhmm(video_start_hhmm, seg.get("start_sec", 0))
+        start_hhmm = _seg_hhmm(seg, "start", video_start_hhmm)
         _, icon, _ = map_behavior(behavior)
         db.add(
             Alert(

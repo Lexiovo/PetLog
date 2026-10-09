@@ -60,11 +60,20 @@ def test_gap_splits_runs():
     assert len(segs) == 2
 
 
-def test_short_run_downgraded_to_keypoint_only():
-    samples = run_of(0, 10)  # 10s < min 30 → 不进时间线
+def test_short_run_in_long_video_downgraded_to_keypoint():
+    # 长视频里 10s 一闪而过的抖动：降级为关键点，不进时间线
+    samples = run_of(0, 10) + [sample(t, motion=0.0, cat=0.2) for t in _frange(10, 200, 1)]
     segs, kps = segmentize(samples, gap_sec=60, min_sec=30)
     assert segs == []
     assert any(kp["kind"] == "motion_peak" for kp in kps)
+
+
+def test_short_clip_whole_is_segment():
+    # 一天素材的短视频片段（~7.5s）：整段就是事件单元，不能被 30s 门槛吃掉
+    samples = run_of(0, 7.5, step=0.5)
+    segs, kps = segmentize(samples, gap_sec=60, min_sec=30)
+    assert len(segs) == 1
+    assert segs[0]["duration_sec"] >= 5
 
 
 def test_long_static_with_cat_becomes_inactive_alert():

@@ -128,3 +128,30 @@ def test_clip_clamped_to_video_bounds():
     c = clips[0]
     assert c["start"] >= 0
     assert c["end"] <= 25
+
+
+# ─── 多源（一天素材）───
+def test_clip_carries_source_video_and_cuts_within_short_clip():
+    """7.5s 短素材片段：切片不超过源长度，且带源视频信息。"""
+    s = seg(1, 100, 107.5, score=3, label="llm")
+    s.update(video_path="/x/18_34.mp4", video_base_sec=100.0, video_duration_sec=7.5)
+    clips = select_highlight_clips([s], [kp(103, segment_id="seg_0001")], 200.0)
+    assert len(clips) == 1
+    c = clips[0]
+    assert c["video_path"] == "/x/18_34.mp4"
+    assert c["video_base_sec"] == 100.0
+    assert c["end"] - c["start"] <= 7.5  # 不超源片段长度
+    assert 100.0 <= c["start"] and c["end"] <= 107.5
+
+
+def test_cross_video_clips_do_not_collide():
+    """不同源视频的同相对时刻不算重叠（绝对时间天然区分）。"""
+    s1 = seg(1, 100, 107, score=3)
+    s1.update(video_path="/x/a.mp4", video_base_sec=100.0, video_duration_sec=7.0)
+    s2 = seg(2, 500, 507, score=3)
+    s2.update(video_path="/x/b.mp4", video_base_sec=500.0, video_duration_sec=7.0)
+    clips = select_highlight_clips(
+        [s1, s2], [kp(103, segment_id="seg_0001"), kp(503, segment_id="seg_0002")], 2000.0
+    )
+    assert len(clips) == 2
+    assert clips[0]["video_path"] != clips[1]["video_path"]

@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import re
+import time
 from typing import Optional
 
 import requests
@@ -96,6 +97,11 @@ class InterventionManager:
 
 # ─── LLM 调用 ────────────────────────────────────────────────────────────
 def _extract_json(text: str) -> Optional[dict]:
+    """从 LLM 文本里抠出行为 JSON。
+
+    老实现只用平花括号正则，模型输出一旦带嵌套/前后说明文字就丢（表现为「调了但没标签」）。
+    这里改成：优先 code fence，退回平衡括号扫描（可嵌套），最后整段 json.loads。
+    """
     if not text:
         return None
     text = text.strip()
@@ -105,12 +111,23 @@ def _extract_json(text: str) -> Optional[dict]:
             return json.loads(m.group(1))
         except json.JSONDecodeError:
             pass
-    m = re.search(r"(\{[^{}]*\})", text, re.DOTALL)
-    if m:
-        try:
-            return json.loads(m.group(1))
-        except json.JSONDecodeError:
-            pass
+    # 平衡括号扫描：从第一个 { 起配对到对应 }
+    start = text.find("{")
+    while start != -1:
+        depth = 0
+        for i in range(start, len(text)):
+            if text[i] == "{":
+                depth += 1
+            elif text[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    try:
+                        obj = json.loads(text[start : i + 1])
+                        if isinstance(obj, dict):
+                            return obj
+                    except json.JSONDecodeError:
+                        break  # 这个起点不是合法 JSON，找下一个 {
+        start = text.find("{", start + 1)
     return None
 
 
@@ -164,14 +181,18 @@ def call_mimo(frames_b64: list[str], prompt: str = BEHAVIOR_PROMPT, retries: int
 
     last_error: Exception | None = None
     for attempt in range(retries + 1):
+        if attempt:
+            time.sleep(1.5 * attempt)  # 退避：并发 3 路时容易撞限流
         try:
             resp = requests.post(url, headers=headers, json=payload, timeout=settings.MIMO_TIMEOUT)
-            result = _parse_llm_response(resp.json())
+            data = resp.json()
+            result = _parse_llm_response(data)
             if result:
                 behavior = result.get("behavior", "")
                 if behavior not in VALID_BEHAVIORS:
                     result["behavior"] = "other_abnormal"
                 return result
+            logger.warning(f"LLM 返回无法解析 (attempt {attempt+1}): {str(data)[:200]}")
         except Exception as e:
             last_error = e
             logger.warning(f"LLM 调用失败 (attempt {attempt+1}): {e}")
