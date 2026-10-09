@@ -65,7 +65,7 @@ class Settings:
     QUOTA_CLIMATE_PER_DAY: int = int(os.getenv("QUOTA_CLIMATE_PER_DAY", "30"))  # AI 联动巡检/人/天
     QUOTA_TEST_MULTIPLIER: int = int(os.getenv("QUOTA_TEST_MULTIPLIER", "5"))  # 测试账号额度 ×5
     QUOTA_AI_EXTRA_PER_DAY: int = int(os.getenv("QUOTA_AI_EXTRA_PER_DAY", "20"))  # AI 工具箱（问诊/识别/周报/解读）
-    QUOTA_VLOG_PER_DAY: int = int(os.getenv("QUOTA_VLOG_PER_DAY", "1"))  # Vlog 集锦生成/人/天
+    # Vlog 集锦生成不限次数：generate 只读分析快照+ffmpeg（不调 LLM），成本由下方 LLM_DAILY_BUDGET 硬顶
 
     # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
     # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选
@@ -85,8 +85,32 @@ class Settings:
 
     # ---------------------------------------------------------------- 测试视频（Demo 用，后续接摄像头替换）
     TEST_VIDEO_PATH: str = os.getenv("TEST_VIDEO_PATH", "")  # 空则用默认测试视频
-    VLOG_TOTAL_MIN_SEC: int = int(os.getenv("VLOG_TOTAL_MIN_SEC", "30")) # 集锦总时长下限
-    VLOG_TOTAL_MAX_SEC: int = int(os.getenv("VLOG_TOTAL_MAX_SEC", "60")) # 集锦总时长上限
+
+    # ---------------------------------------------------------------- 传统视觉（CPU，无深度学习模型）
+    # 快层全天扫长视频：MOG2 背景差分 + HSV 猫在场（hybrid_monitor 原型移植）
+    VISION_SAMPLE_FPS: float = float(os.getenv("VISION_SAMPLE_FPS", "2"))  # 扫描采样帧率
+    VISION_MOTION_THRESHOLD: float = float(os.getenv("VISION_MOTION_THRESHOLD", "0.015"))  # 运动像素占比活动阈值
+    VISION_CAT_RATIO_MIN: float = float(os.getenv("VISION_CAT_RATIO_MIN", "0.03"))
+    VISION_CAT_RATIO_MAX: float = float(os.getenv("VISION_CAT_RATIO_MAX", "0.7"))
+
+    # ---------------------------------------------------------------- 行为段落切分（segmenter 纯规则）
+    SEGMENT_GAP_SEC: float = float(os.getenv("SEGMENT_GAP_SEC", "60"))  # 间隔 < 该值的活动并成一段
+    SEGMENT_MIN_SEC: float = float(os.getenv("SEGMENT_MIN_SEC", "30"))  # 过短活动段降级为关键点
+    SEGMENT_LABEL_MAX_SEC: float = float(os.getenv("SEGMENT_LABEL_MAX_SEC", "180"))  # 超长段在能量谷底切开（一段=一次LLM=一行时间线）
+    LONG_STATIC_MIN_SEC: float = float(os.getenv("LONG_STATIC_MIN_SEC", "1200"))  # 在场长静止 → inactive 候选
+    PEAK_PROMINENCE: float = float(os.getenv("PEAK_PROMINENCE", "0.05"))  # 运动峰值显著度
+    SPIKE_RATIO: float = float(os.getenv("SPIKE_RATIO", "3.0"))  # 突发运动 = 该倍数 × 前序均值
+    CLIP_PAD_SEC: float = float(os.getenv("CLIP_PAD_SEC", "2"))  # 关键点出片段窗口的外扩
+    ANALYSIS_DAY_START: str = os.getenv("ANALYSIS_DAY_START", "00:00")  # 视频 t=0 对应墙钟 HH:mm
+    ANALYSIS_JOB_TIMEOUT_SEC: int = int(os.getenv("ANALYSIS_JOB_TIMEOUT_SEC", "1800"))  # running 超时判死
+
+    # ---------------------------------------------------------------- LLM 全局日预算（管线级，非按用户）
+    # 长视频不能盲扫 LLM（实测 4 分钟视频 21 次调用）；只对候选段打标，其余规则标注
+    LLM_DAILY_BUDGET: int = int(os.getenv("LLM_DAILY_BUDGET", "100"))
+    LLM_BUDGET_ALERT: int = int(os.getenv("LLM_BUDGET_ALERT", "20"))  # 告警候选优先
+    LLM_BUDGET_HIGHLIGHT: int = int(os.getenv("LLM_BUDGET_HIGHLIGHT", "30"))  # 集锦候选
+    LLM_BUDGET_TIMELINE: int = int(os.getenv("LLM_BUDGET_TIMELINE", "50"))  # 时间线语义标注
+    LLM_FRAMES_PER_CALL: int = int(os.getenv("LLM_FRAMES_PER_CALL", "3"))  # 每次调用送的帧数
 
     # CORS：逗号分隔白名单；默认 * 仅限开发。生产配 web 实际域名，如 https://petlog.example.cn
     CORS_ALLOW_ORIGINS: str = os.getenv("CORS_ALLOW_ORIGINS", "*")

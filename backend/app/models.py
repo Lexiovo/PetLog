@@ -189,6 +189,9 @@ class Alert(Base):
     desc: Mapped[str] = mapped_column(String(300), default="")
     time: Mapped[str] = mapped_column(String(10))  # HH:mm
     dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # YYYY-MM-DD，支持「今日」过滤；重分析只替换 source='ai' 行
+    date: Mapped[str] = mapped_column(String(10), default="")
+    source: Mapped[str] = mapped_column(String(10), default="ai")  # ai | demo | manual
 
 
 class TimelineEvent(Base):
@@ -202,6 +205,36 @@ class TimelineEvent(Base):
     act: Mapped[str] = mapped_column(String(120))
     # ai=行为识别自动记录（主路径）；manual=用户手动补记
     source: Mapped[str] = mapped_column(String(10), default="ai")
+    # YYYY-MM-DD，支持「今日」过滤
+    date: Mapped[str] = mapped_column(String(10), default="")
+
+
+class AnalysisRun(Base):
+    """行为分析运行快照 — 段落/关键点/统计的真相源，也是后台任务状态行。
+
+    每 (pet_id, day) 一行，重分析覆盖（segments/key_points 为 JSON 快照，
+    集锦生成只读这里，不再重跑 LLM）。
+    """
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (UniqueConstraint("pet_id", "day", name="uq_analysis_pet_day"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("arun"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending|running|done|failed
+    video_path: Mapped[str] = mapped_column(String(500), default="")
+    video_duration_sec: Mapped[float] = mapped_column(Float, default=0)
+    video_start_hhmm: Mapped[str] = mapped_column(String(5), default="00:00")  # 视频 t=0 的墙钟
+    segments: Mapped[dict] = mapped_column(JSON, default=list)  # canonical 段落快照
+    key_points: Mapped[dict] = mapped_column(JSON, default=list)
+    interventions: Mapped[dict] = mapped_column(JSON, default=list)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)  # camelCase 统计
+    llm_calls_used: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[str] = mapped_column(String(40), default="")
+    updated_at: Mapped[str] = mapped_column(String(40), default="")
+    finished_at: Mapped[str] = mapped_column(String(40), default="")
 
 
 class CareStatus(Base):

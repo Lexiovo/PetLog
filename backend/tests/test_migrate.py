@@ -91,3 +91,54 @@ def test_pets_user_id_added_when_missing():
     finally:
         engine.dispose()
         os.unlink(path)
+
+
+def test_analysis_date_columns_backfilled():
+    """旧行 date 缺列补齐后空串回填今天（可调用默认值会被当「无默认」→ 回填 ''）。"""
+    from datetime import date
+
+    fd, path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    engine = create_engine(f"sqlite:///{path}")
+    today = date.today().isoformat()
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(
+                "CREATE TABLE pets (id VARCHAR(40) PRIMARY KEY, name VARCHAR(80), "
+                "species VARCHAR(10), breed VARCHAR(80), sex VARCHAR(10), "
+                "age_years FLOAT, weight_kg FLOAT, avatar VARCHAR(20), neutered BOOLEAN, "
+                "user_id VARCHAR(40))"
+            ))
+            # 旧结构：timeline_events/alerts 没有 date / source 列
+            conn.execute(text(
+                "CREATE TABLE timeline_events (id VARCHAR(40) PRIMARY KEY, pet_id VARCHAR(40), "
+                "time VARCHAR(10), type VARCHAR(20), icon VARCHAR(10), act VARCHAR(120))"
+            ))
+            conn.execute(text(
+                "INSERT INTO timeline_events VALUES ('t1','cola','09:00','eat','utensils','进食')"
+            ))
+            conn.execute(text(
+                "CREATE TABLE alerts (id VARCHAR(40) PRIMARY KEY, pet_id VARCHAR(40), "
+                "level VARCHAR(10), icon VARCHAR(10), title VARCHAR(120), desc VARCHAR(300), "
+                "time VARCHAR(10), dismissed BOOLEAN)"
+            ))
+            conn.execute(text(
+                "INSERT INTO alerts VALUES ('a1','cola','warn','alert','测试','desc','10:00',0)"
+            ))
+        migrate_schema(engine)
+        insp = inspect(engine)
+        tl_cols = {c["name"] for c in insp.get_columns("timeline_events")}
+        al_cols = {c["name"] for c in insp.get_columns("alerts")}
+        assert "date" in tl_cols and "source" in tl_cols
+        assert "date" in al_cols and "source" in al_cols
+        with engine.connect() as conn:
+            tl = conn.execute(text("SELECT date, source FROM timeline_events WHERE id='t1'")).fetchone()
+            assert tl[0] == today  # 空串已回填
+            assert tl[1] == "ai"
+            al = conn.execute(text("SELECT date FROM alerts WHERE id='a1'")).fetchone()
+            assert al[0] == today
+        # 幂等
+        migrate_schema(engine)
+    finally:
+        engine.dispose()
+        os.unlink(path)

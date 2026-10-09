@@ -1,15 +1,15 @@
 """
-Vlog API — 猫咪行为分析 + 精彩片段生成 + 远程干预
-生产环境：摄像头视频流 → 分析 → 剪辑集锦
-Demo 环境：本地测试视频
+Vlog API — 行为分析（长视频批处理）+ 关键点集锦生成
+
+架构：POST /analyze 起后台任务（analysis_runs 状态行），GET /analysis 轮询取结果；
+POST /generate 只读分析快照剪辑（不重跑 LLM，也不限次数——成本由 LLM 全局日预算硬顶）。
 """
 import logging
-import os
 import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -18,54 +18,33 @@ from ..auth import get_current_user
 from ..config import settings
 from ..db import get_db
 from ..models import User
-from ..services import cat_monitor, video_editor
+from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut
+from ..services import behavior_pipeline, cat_monitor, video_editor
+from ..services.ownership import get_owned_pet
 
 logger = logging.getLogger("petlog.vlog")
 router = APIRouter()
 
 # 生成的视频存放目录（容器部署时挂载持久化卷 /app/output）
-# 固定取代码根目录下的 output/，与 docker-compose 的 api-output 卷对齐；
-# 不跟随 TEST_VIDEO_PATH 走，否则视频放 /app/videos 时输出会落到卷外
 OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _get_test_video() -> Path:
-    """获取测试视频路径（配置优先；后续接摄像头视频流时在此替换来源）"""
+    """获取分析视频路径（配置优先；后续接摄像头视频流时在此替换来源）"""
     if settings.TEST_VIDEO_PATH:
         p = Path(settings.TEST_VIDEO_PATH)
         if p.exists():
             return p
         raise HTTPException(status_code=503, detail=f"配置的测试视频不存在: {p}")
-    # 镜像内置测试视频：backend/videos/test2.mp4（容器内为 /app/videos/test2.mp4）
     bundled = Path(__file__).resolve().parent.parent.parent / "videos" / "test2.mp4"
     if bundled.exists():
         return bundled
-    # 兼容本地开发：向上查找 videos/test2.mp4（例如仓库外的测试视频目录）
     for parent in Path(__file__).resolve().parents:
         candidate = parent / "videos" / "test2.mp4"
         if candidate.exists():
             return candidate
     raise HTTPException(status_code=503, detail="测试视频未配置，且默认路径不存在")
-
-
-# ─── 请求/响应模型 ─────────────────────────────────────────────────────────
-class AnalyzeResponse(BaseModel):
-    timeline: list[dict]
-    alerts: list[dict]
-    interventions: list[dict]
-    stats: dict
-
-
-class VlogGenerateResponse(BaseModel):
-    clips: list[dict]
-    video_url: str
-    total_sec: float
-    clip_count: int
-    timeline: list[dict]
-    alerts: list[dict]
-    interventions: list[dict]
-    vlog: dict
 
 
 class InterventionInstruction(BaseModel):
@@ -79,72 +58,128 @@ class InterventionInstruction(BaseModel):
 # ─── API 路由 ─────────────────────────────────────────────────────────────
 # 同步 def：分析/剪辑是 CPU+子进程阻塞调用，交给 FastAPI 线程池执行。
 # 若写成 async def 会卡住事件循环，容器健康检查 /api/health 超时 → 生成中途被重启
-@router.post("/vlog/analyze", response_model=AnalyzeResponse)
+@router.post("/vlog/analyze", response_model=AnalysisJobOut)
 def analyze_video(
-    user: User = Depends(get_current_user),
-):
-    """
-    分析视频行为（测试视频/摄像头视频）
-
-    返回行为时间线、告警列表、干预指令
-    """
-    if not settings.MIMO_API_KEY:
-        raise HTTPException(status_code=500, detail="MIMO_API_KEY 未配置")
-
-    test_video = _get_test_video()
-
-    try:
-        logger.info(f"开始分析: {test_video}")
-        result = cat_monitor.analyze_video(str(test_video))
-        logger.info(f"分析完成: {len(result['timeline'])}个分析点, {len(result['alerts'])}个告警")
-        return AnalyzeResponse(**result)
-    except Exception as e:
-        logger.exception(f"分析失败: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.post("/vlog/generate", response_model=VlogGenerateResponse)
-def generate_vlog(
-    add_bgm: bool = True,
+    background: BackgroundTasks,
+    wait: bool = Query(default=False, description="true=同步等结果（测试/短视频）；默认后台任务"),
+    body: AnalyzeIn = Body(default=None),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
     """
-    生成每日 Vlog 集锦（每次调用重新分析 + 剪辑）
+    启动行为分析（长视频批处理：视觉快层扫描 + LLM ≤100 次/天打标）
 
-    流程：行为分析 → 精彩片段筛选(5-10s×最多5段) → ffmpeg 剪辑拼接 → 配乐
-    返回片段元数据 + 生成的视频 URL
-    配额：每人每天限 QUOTA_VLOG_PER_DAY 次
+    默认后台任务立即返回任务状态（前端轮询 GET /vlog/analysis）；wait=true 同步返回完整分析。
+    同 (pet, day) 单飞：已有存活任务则复用，僵尸任务（超时未更新）标失败后重启。
     """
     if not settings.MIMO_API_KEY:
         raise HTTPException(status_code=500, detail="MIMO_API_KEY 未配置")
+    pet_id = body.pet_id if body else None
+    if not pet_id:
+        raise HTTPException(status_code=400, detail="缺少 petId")
+    get_owned_pet(db, user, pet_id)  # 归属校验，无权/不存在统一 404
 
-    # 配额检查
-    from ..services.quota import ensure_available, record_usage, quota_of
-    _, is_test = quota_of(user)
-    ensure_available(db, str(user.id), "vlog", is_test)
+    video = _get_test_video()
+    day = behavior_pipeline.behavior_store.today()
 
-    test_video = _get_test_video()
+    run = behavior_pipeline.get_run(db, pet_id, day)
+    if run is not None and run.status == "running":
+        if not behavior_pipeline.is_stale(run):
+            return AnalysisJobOut(
+                job_id=run.id, status="running", pet_id=pet_id, day=day, error=""
+            )
+        behavior_pipeline.behavior_store.fail_run(db, run, "任务超时（进程可能重启）")
+        db.commit()
+
+    if wait:
+        # 同步路径：测试/短视频用
+        result = behavior_pipeline.run_analysis(db, pet_id, str(video), day)
+        run = behavior_pipeline.get_run(db, pet_id, day)
+        return AnalysisJobOut(
+            job_id=run.id if run else "",
+            status="done",
+            pet_id=pet_id,
+            day=day,
+            analysis=BehaviorAnalysisOut(**result),
+        )
+
+    # 后台任务：先置 running 状态行再返回；run_job 自开 session（请求 session 不跨线程复用）
+    run = behavior_pipeline.behavior_store.upsert_run(
+        db, pet_id, day, str(video),
+        status="running", video_start_hhmm=settings.ANALYSIS_DAY_START,
+    )
+    db.commit()
+    background.add_task(behavior_pipeline.run_job, pet_id, str(video), day)
+    return AnalysisJobOut(job_id=run.id, status="running", pet_id=pet_id, day=day, error="")
+
+
+@router.get("/vlog/analysis", response_model=AnalysisJobOut)
+def get_analysis(
+    petId: str = Query(default=""),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """轮询分析任务状态；done 时带完整分析结果（timeline/alerts/stats）。"""
+    if not petId:
+        raise HTTPException(status_code=400, detail="缺少 petId")
+    get_owned_pet(db, user, petId)
+
+    run = behavior_pipeline.get_run(db, petId)
+    if run is None:
+        return AnalysisJobOut(
+            job_id="", status="pending", pet_id=petId,
+            day=behavior_pipeline.behavior_store.today(), error="",
+        )
+    if run.status == "running" and behavior_pipeline.is_stale(run):
+        behavior_pipeline.behavior_store.fail_run(db, run, "任务超时（进程可能重启）")
+        db.commit()
+    analysis = None
+    if run.status == "done":
+        analysis = BehaviorAnalysisOut(**behavior_pipeline.build_analysis_result(run))
+    return AnalysisJobOut(
+        job_id=run.id,
+        status=run.status,
+        pet_id=petId,
+        day=run.day,
+        error=run.error or "",
+        analysis=analysis,
+    )
+
+
+@router.post("/vlog/generate", response_model=VlogGenerateOut)
+def generate_vlog(
+    add_bgm: bool = True,
+    body: AnalyzeIn = Body(default=None),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    生成每日 Vlog 集锦 — 只读分析快照（不重跑 LLM，不限生成次数）
+
+    流程：读 analysis_runs 段落/关键点 → 关键点选片(5-10s×最多5段, 总30-60s) → ffmpeg 剪辑拼接
+    未分析 / 分析未完成 → 409（前端 toast 提示先做 AI 分析）
+    """
+    pet_id = body.pet_id if body else None
+    if not pet_id:
+        raise HTTPException(status_code=400, detail="缺少 petId")
+    get_owned_pet(db, user, pet_id)
+
+    run = behavior_pipeline.get_run(db, pet_id)
+    if run is None or run.status != "done":
+        raise HTTPException(status_code=409, detail="请先进行 AI 行为分析")
+
+    video = Path(run.video_path) if run.video_path else _get_test_video()
+    if not video.exists():
+        video = _get_test_video()
 
     try:
         t0 = time.time()
-        logger.info(f"开始生成 Vlog: {test_video}")
-
-        # Step1: 行为分析（LLM 识别行为 + 精彩度评分）
-        analysis = cat_monitor.analyze_video(str(test_video))
-        logger.info(f"分析完成: {len(analysis['timeline'])}个分析点")
-
-        # Step2: 生成集锦视频（ffmpeg 剪辑 + 拼接 + 配乐）
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
-
         vlog_result = video_editor.generate_daily_vlog(
-            str(test_video), analysis["timeline"], str(OUTPUT_DIR), add_bgm=add_bgm
+            str(video), run.segments or [], run.key_points or [],
+            str(OUTPUT_DIR), add_bgm=add_bgm, output_name=output_name,
         )
-        # 重命名为唯一文件名
-        final_path = OUTPUT_DIR / output_name
-        os.rename(vlog_result["output_path"], str(final_path))
 
-        # Step3: 构造响应
         video_url = f"/api/vlog/video/{output_name}"
         total_sec = vlog_result["total_sec"]
         clips = vlog_result["clips"]
@@ -158,23 +193,23 @@ def generate_vlog(
             "clips": clips,
         }
 
-        elapsed = time.time() - t0
-        logger.info(f"Vlog 生成完成: {output_name}, {total_sec:.0f}s, {len(clips)}片段, 耗时{elapsed:.0f}s")
-
-        # 生成成功才扣配额
-        record_usage(db, str(user.id), "vlog")
-        db.commit()
-
-        return VlogGenerateResponse(
+        result = behavior_pipeline.build_analysis_result(run)
+        logger.info(
+            f"Vlog 生成完成: {output_name}, {total_sec:.0f}s, {len(clips)}片段, "
+            f"耗时{time.time() - t0:.0f}s"
+        )
+        return VlogGenerateOut(
             clips=clips,
             video_url=video_url,
             total_sec=total_sec,
             clip_count=len(clips),
-            timeline=analysis["timeline"],
-            alerts=analysis["alerts"],
-            interventions=analysis["interventions"],
+            timeline=result["timeline"],
+            alerts=result["alerts"],
+            interventions=result["interventions"],
             vlog=vlog_meta,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.exception(f"Vlog 生成失败: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -183,7 +218,7 @@ def generate_vlog(
 @router.get("/vlog/video/{filename}")
 async def get_video(filename: str):
     """服务生成的集锦视频文件"""
-    # resolve 后限定在 OUTPUT_DIR 内：拦截 ".."（→ 目录，exists 为真会 500）与任何穿越拼接
+    # resolve 后限定在 OUTPUT_DIR 内：拦截 ".." 与任何穿越拼接
     file_path = (OUTPUT_DIR / filename).resolve()
     if not file_path.is_file() or not file_path.is_relative_to(OUTPUT_DIR.resolve()):
         raise HTTPException(status_code=404, detail="视频不存在")
@@ -217,7 +252,7 @@ def _generate_desc(clips: list[dict]) -> str:
     behaviors = list({c.get("behavior", "") for c in clips if c.get("behavior")})
     behavior_map = {
         "playing": "玩耍", "eating": "进食", "resting": "休息",
-        "walking": "散步", "grooming": "梳毛", "exploring": "探索",
+        "walking": "散步", "grooming": "梳理", "exploring": "探索",
         "other_abnormal": "小意外",
     }
     text = "、".join(behavior_map.get(b, b) for b in behaviors)

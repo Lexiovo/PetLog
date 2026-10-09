@@ -698,19 +698,36 @@ export const api = {
 
   // ---------------------------------------------------------------- AI 行为分析
   /**
-   * 触发视频行为分析（后端抽帧 + LLM 行为识别 + 干预触发）。
+   * 触发视频行为分析（长视频批处理：视觉快层 + LLM ≤100 次/天打标）。
+   * 后端起后台任务，这里轮询到 done；结果同时落库（timeline/alerts 接口可见）。
    * 始终调后端真实分析，无 mock。
    */
-  async analyzeBehavior(): Promise<BehaviorAnalysis> {
-    return httpJson<BehaviorAnalysis>('/api/vlog/analyze', 'POST');
+  async analyzeBehavior(petId: string): Promise<BehaviorAnalysis> {
+    const job = await httpJson<{ jobId: string; status: string; error?: string; analysis?: BehaviorAnalysis }>(
+      '/api/vlog/analyze', 'POST', { petId },
+    );
+    if (job.status === 'done' && job.analysis) return job.analysis;
+    if (job.status === 'failed') throw new Error(job.error || '分析失败');
+
+    // 轮询任务状态（长视频分钟级；上限 15 分钟与后端 ANALYSIS_JOB_TIMEOUT 对齐）
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const s = await http<{ status: string; error?: string; analysis?: BehaviorAnalysis }>(
+        `/api/vlog/analysis?petId=${encodeURIComponent(petId)}`,
+      );
+      if (s.status === 'done' && s.analysis) return s.analysis;
+      if (s.status === 'failed') throw new Error(s.error || '分析失败');
+    }
+    throw new Error('分析超时，请稍后在时间线查看结果');
   },
 
   /**
-   * 生成每日 Vlog 精彩集锦（后端真实分析 + ffmpeg 剪辑）。
-   * 返回片段列表 + 生成的视频 URL。每次调用重新分析生成。
+   * 生成每日 Vlog 精彩集锦（读分析快照 + ffmpeg 剪辑，不限次数）。
+   * 未分析时后端 409「请先进行 AI 行为分析」。
    */
-  async generateVlog(): Promise<{ vlog: Vlog; clips: VlogClip[]; videoUrl: string }> {
-    return httpJson('/api/vlog/generate', 'POST');
+  async generateVlog(petId: string): Promise<{ vlog: Vlog; clips: VlogClip[]; videoUrl: string }> {
+    return httpJson('/api/vlog/generate', 'POST', { petId });
   },
 };
 

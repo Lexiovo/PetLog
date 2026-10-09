@@ -23,7 +23,7 @@ function fmtDur(sec: number): string {
 }
 
 export function VlogScreen() {
-  const { dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh } = usePet();
   const toast = useToast();
 
   const featured = useAsync(() => api.getFeaturedVlog(), [dataVersion]);
@@ -48,14 +48,14 @@ export function VlogScreen() {
   });
 
   /**
-   * 生成每日精彩集锦（调后端）
-   * 后端：LLM 分析 + ffmpeg 剪辑拼接 → 返回真实集锦视频
+   * 生成每日精彩集锦（调后端，读行为分析快照 + ffmpeg 剪辑）
+   * 不限生成次数；未分析时后端 409 → 提示先做 AI 分析
    */
   async function onGenerate() {
-    if (generating) return;
+    if (generating || !currentPetId) return;
     setGenerating(true);
     try {
-      const result = await generateVlog();
+      const result = await generateVlog(currentPetId);
 
       const vlog: Vlog = {
         id: 'generated',
@@ -79,7 +79,9 @@ export function VlogScreen() {
       toast(`🎬 已生成 ${result.clips.length} 个精彩片段`, 'sparkles');
       refresh();
     } catch (e: any) {
-      toast(`生成失败: ${e?.message ?? '未知错误'}`);
+      const msg = e?.message ?? '未知错误';
+      // 后端 409：还没有行为分析快照
+      toast(msg.includes('分析') ? msg : `生成失败: ${msg}`);
     } finally {
       setGenerating(false);
     }

@@ -7,6 +7,7 @@
 - 迁移前请备份数据库（见 docs/deploy.md）
 """
 import logging
+from datetime import date
 
 from sqlalchemy import inspect, text
 from sqlalchemy.engine import Engine
@@ -112,6 +113,28 @@ def _backfill_timeline_source(engine: Engine) -> None:
         conn.execute(text("UPDATE timeline_events SET source = 'ai' WHERE source IS NULL"))
 
 
+def _backfill_analysis_dates(engine: Engine) -> None:
+    """语义迁移：timeline_events.date / alerts.date 旧数据回填今天（幂等）。
+
+    `_add_column_ddl` 对无静态默认值的列回填空串（可调用默认值被当「无默认」），
+    旧行 date='' 时按「今天」归档——种子与旧数据都是演示当日语义。
+    """
+    insp = inspect(engine)
+    tables = set(insp.get_table_names())
+    today = date.today().isoformat()
+    with engine.begin() as conn:
+        for table in ("timeline_events", "alerts"):
+            if table not in tables:
+                continue
+            cols = {c["name"] for c in insp.get_columns(table)}
+            if "date" not in cols:
+                continue
+            conn.execute(
+                text(f"UPDATE {table} SET date = :today WHERE date IS NULL OR date = ''"),
+                {"today": today},
+            )
+
+
 def migrate_schema(engine: Engine) -> None:
     insp = inspect(engine)
     if "pets" not in insp.get_table_names():
@@ -119,6 +142,7 @@ def migrate_schema(engine: Engine) -> None:
     _ensure_columns(engine)  # 通用列补齐（pets.user_id、users.push_*、timeline_events.source 等一切缺列）
     _backfill_pet_owner(engine)  # 语义回填
     _backfill_timeline_source(engine)  # 语义回填
+    _backfill_analysis_dates(engine)  # 语义回填（date 空串 → 今天）
     try:
         with engine.begin() as conn:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_pets_user_id ON pets (user_id)"))

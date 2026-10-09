@@ -28,8 +28,35 @@ def get_video_duration(video_path: str) -> float:
     return float(out)
 
 
+def _heuristic_score(seg: dict, spike_inside: bool) -> int:
+    """未打标段的启发式精彩度：运动能越高越精彩；含突发 +1；规则级不给 3（3=LLM 确认异常）。"""
+    energy = min(1.0, seg.get("motion_energy", 0) * 3)  # 0.33 运动能即满档
+    score = min(2, 1 + round(2 * energy))
+    if spike_inside and score < 2:
+        score = 2
+    return max(score, seg.get("highlight_score", 0) if seg.get("highlight_score", 0) < 3 else 2)
+
+
+def _anchor_time(seg: dict, key_points: list[dict]) -> float:
+    """片段锚点：段内运动峰值关键点 → 突发点 → 时间轴直方图最高桶中心 → 段中点。"""
+    seg_kps = [kp for kp in key_points if kp.get("segment_id") == seg["id"]]
+    peaks = [kp for kp in seg_kps if kp.get("kind") == "motion_peak"]
+    if peaks:
+        return max(peaks, key=lambda kp: kp.get("motion_energy", 0))["t"]
+    spikes = [kp for kp in seg_kps if kp.get("kind") == "motion_spike"]
+    if spikes:
+        return max(spikes, key=lambda kp: kp.get("motion_energy", 0))["t"]
+    hist = seg.get("motion_hist") or []
+    if hist and max(hist) > 0:
+        best = hist.index(max(hist))
+        start, end = seg.get("start_sec", 0), seg.get("end_sec", 0)
+        return start + (end - start) * (best + 0.5) / len(hist)
+    return (seg.get("start_sec", 0) + seg.get("end_sec", 0)) / 2
+
+
 def select_highlight_clips(
-    timeline: list[dict],
+    segments: list[dict],
+    key_points: list[dict],
     video_duration: float,
     max_clips: int | None = None,
     clip_min_sec: int | None = None,
@@ -37,14 +64,13 @@ def select_highlight_clips(
     total_target_sec: int | None = None,
 ) -> list[dict]:
     """
-    从行为时间线中选取精彩片段
+    按传统视觉关键点选取精彩片段（不再以 LLM 时间戳为中心）
 
     规则：
-    1. 按 highlight_score 降序排列
-    2. 单片段 5-10s（居中取帧时间点）
-    3. 最多 max_clips 段
-    4. 总时长 30-60s
-    5. 片段之间不重叠
+    1. 候选分：LLM highlight_score；未打标用启发式（运动能/突发），保留 ≥1 过滤
+    2. 窗口：以关键点（运动峰值/突发/直方图最高桶）为锚点定 5-10s 片段
+    3. 最多 max_clips 段，间隔 1s 不重叠
+    4. 总时长 30-60s：凑满 30s 下限，且不超过 60s 上限
 
     返回: [{"start": float, "end": float, "score": int, "behavior": str, "description": str}, ...]
     """
@@ -55,52 +81,98 @@ def select_highlight_clips(
     total_max = settings.VLOG_TOTAL_MAX_SEC
     total_target = total_target_sec or total_min  # 默认取下限30s
 
-    # 筛选有精彩度的片段
-    candidates = [t for t in timeline if t.get("highlight_score", 0) >= 1]
+    spike_seg_ids = {
+        kp.get("segment_id")
+        for kp in key_points
+        if kp.get("kind") == "motion_spike" and kp.get("segment_id")
+    }
+
+    # 候选：每个关键点一个片段锚点（一段多峰 → 多片，按关键点提取）；无关键点的段退回直方图/段中点
+    candidates = []
+    for seg in segments:
+        if seg.get("label_source") == "llm":
+            score = seg.get("highlight_score", 0)
+        else:
+            score = _heuristic_score(seg, seg["id"] in spike_seg_ids)
+        seg_kps = [
+            kp for kp in key_points
+            if kp.get("segment_id") == seg["id"] and kp.get("kind") in ("motion_peak", "motion_spike")
+        ]
+        if seg_kps:
+            # 每个关键点独立候选；同点去重（5s 内合并）
+            seg_kps.sort(key=lambda kp: -kp.get("motion_energy", 0))
+            anchors: list[float] = []
+            for kp in seg_kps:
+                if all(abs(kp["t"] - a) > 5 for a in anchors):
+                    anchors.append(kp["t"])
+            for t in anchors:
+                candidates.append((seg, score, t))
+        elif score >= 1:
+            candidates.append((seg, score, _anchor_time(seg, key_points)))
     if not candidates:
         return []
 
-    # 按精彩度降序，同分按时间排序
-    candidates.sort(key=lambda x: (-x.get("highlight_score", 0), x.get("timestamp", 0)))
+    # 两轮选片：① score≥1 按分排序；② 不足 30s 时用其余关键点补足（分数只定优先级，关键点才是提取依据）
+    scored = sorted((c for c in candidates if c[1] >= 1), key=lambda x: (-x[1], x[2]))
+    unscored = sorted(
+        (c for c in candidates if c[1] < 1),
+        key=lambda x: (-x[0].get("peak_energy", 0), x[2]),
+    )
 
     selected: list[dict] = []
     total_duration = 0.0
 
-    for candidate in candidates:
-        if len(selected) >= max_clips:
-            break
-        if total_duration >= total_target:
-            break
+    def _pick(cands: list, fill: bool = False) -> None:
+        nonlocal total_duration
+        for seg, score, anchor in cands:
+            if len(selected) >= max_clips:
+                return
+            if total_duration >= total_target:
+                return
 
-        t = candidate.get("timestamp", 0)
-        score = candidate.get("highlight_score", 1)
+            # 片段时长：score 越高取越长，5-10s；补位片取最长档以凑满 30s 下限
+            if fill:
+                clip_dur = clip_max
+            else:
+                clip_dur = round(clip_min + (clip_max - clip_min) * min(score / 3.0, 1.0))
 
-        # 片段时长：score越高取越长，5-10s
-        clip_dur = clip_min + (clip_max - clip_min) * min(score / 3.0, 1.0)
-        clip_dur = round(clip_dur)
+            # 关键点锚点居中；外扩 CLIP_PAD_SEC 避开段落无聊边缘，锚点夹回段内
+            seg_start = seg.get("start_sec", anchor - clip_dur)
+            seg_end = seg.get("end_sec", anchor + clip_dur)
+            lo = seg_start + settings.CLIP_PAD_SEC
+            hi = seg_end - settings.CLIP_PAD_SEC
+            if hi > lo:
+                anchor = min(max(anchor, lo), hi)
 
-        # 以时间点为中心，前后扩展
-        start = max(0, t - clip_dur / 2)
-        end = min(video_duration, start + clip_dur)
-        start = max(0, end - clip_dur)  # 边界修正
+            start = max(0, anchor - clip_dur / 2)
+            end = min(video_duration, start + clip_dur)
+            start = max(0, end - clip_dur)  # 边界修正
 
-        # 检查与已选片段是否重叠
-        overlap = False
-        for sel in selected:
-            if start < sel["end"] + 1 and end > sel["start"] - 1:  # 间隔1s
-                overlap = True
-                break
-        if overlap:
-            continue
+            # 总时长上限 60s（旧版只凑下限从未截断上限）
+            if total_duration + (end - start) > total_max and total_duration >= total_min:
+                continue
 
-        selected.append({
-            "start": round(start, 1),
-            "end": round(end, 1),
-            "score": score,
-            "behavior": candidate.get("behavior", ""),
-            "description": candidate.get("description", ""),
-        })
-        total_duration += end - start
+            # 检查与已选片段是否重叠
+            overlap = False
+            for sel in selected:
+                if start < sel["end"] + 1 and end > sel["start"] - 1:  # 间隔1s
+                    overlap = True
+                    break
+            if overlap:
+                continue
+
+            selected.append({
+                "start": round(start, 1),
+                "end": round(end, 1),
+                "score": score,
+                "behavior": seg.get("behavior", ""),
+                "description": seg.get("description", ""),
+            })
+            total_duration += end - start
+
+    _pick(scored)
+    if total_duration < total_min:
+        _pick(unscored, fill=True)
 
     # 按时间顺序排列
     selected.sort(key=lambda x: x["start"])
@@ -207,17 +279,19 @@ def clip_and_concat(
 
 def generate_daily_vlog(
     video_path: str,
-    timeline: list[dict],
+    segments: list[dict],
+    key_points: list[dict],
     output_dir: str = "output",
     add_bgm: bool = True,
     output_name: str | None = None,
 ) -> dict:
     """
-    生成每日 Vlog 集锦
+    生成每日 Vlog 集锦（只读分析快照的段落/关键点，不触发 LLM）
 
     Args:
         video_path: 源视频
-        timeline: 行为分析时间线（来自 cat_monitor.analyze_video）
+        segments: analysis_runs.segments 快照
+        key_points: analysis_runs.key_points 快照
         output_dir: 输出目录
         add_bgm: 是否加 BGM
         output_name: 输出文件名（不指定则自动生成唯一名）
@@ -228,8 +302,8 @@ def generate_daily_vlog(
     os.makedirs(output_dir, exist_ok=True)
     video_duration = get_video_duration(video_path)
 
-    # 选取精彩片段
-    clips = select_highlight_clips(timeline, video_duration)
+    # 按视觉关键点选取精彩片段
+    clips = select_highlight_clips(segments, key_points, video_duration)
     if not clips:
         clips = [{"start": 0, "end": min(30, video_duration), "score": 1,
                   "behavior": "daily", "description": "日常片段"}]
