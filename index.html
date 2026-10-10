@@ -114,12 +114,6 @@
   .alert .txt b{font-size:13px;}
   .alert .txt p{margin:2px 0 0;font-size:12px;color:var(--ink-2);}
 
-  /* 安抚按钮组 */
-  .soothe{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;}
-  .soothe .s{background:var(--bg);border-radius:var(--radius-sm);padding:14px 8px;text-align:center;font-size:12px;font-weight:600;color:var(--ink-2);}
-  .soothe .s .em{font-size:24px;display:block;margin-bottom:6px;}
-  .soothe .s.on{background:var(--brand-soft);color:var(--brand-deep);}
-
   /* 环境联动条 */
   .env{display:flex;align-items:center;gap:12px;background:linear-gradient(120deg,var(--accent-soft),#fff);border:1px solid #CFEEE8;border-radius:var(--radius-sm);padding:12px 14px;}
   .env .em{font-size:22px;}
@@ -267,17 +261,8 @@
 
         <div class="sec-title"><h3>异常告警 <span class="prio p0">P0</span></h3><span class="more">全部</span></div>
         <div class="card" style="padding:12px;display:grid;gap:10px;">
-          <div class="alert danger"><span class="ic">⚠️</span><div class="txt"><b>10:23 检测到持续吠叫</b><p>建议远程安抚，或查看回放片段</p></div></div>
+          <div class="alert danger"><span class="ic">⚠️</span><div class="txt"><b>10:23 检测到持续吠叫</b><p>建议查看回放片段，确认是否异常</p></div></div>
           <div class="alert"><span class="ic">🍽️</span><div class="txt"><b>08:15 长时间未进食</b><p>已 6 小时未检测到进食行为</p></div></div>
-        </div>
-
-        <div class="sec-title"><h3>远程安抚 <span class="prio p0">P0 6.3</span></h3></div>
-        <div class="card">
-          <div class="soothe">
-            <div class="s on"><span class="em">🎵</span>安抚音乐</div>
-            <div class="s"><span class="em">🐾</span>同类叫声</div>
-            <div class="s"><span class="em">🗣️</span>主人语音</div>
-          </div>
         </div>
 
         <div class="sec-title"><h3>环境联动 <span class="prio p1">P1</span></h3></div>

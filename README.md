@@ -39,7 +39,7 @@ petlog/
 │  ├─ hooks/useAsync.ts       # 通用异步加载 hook（含 loading 骨架）
 │  ├─ components/             # Card / Sheet / RecordForm / AiInsightCard / HealthTrendCard …
 │  └─ screens/                # 4 个页面
-│     ├─ CareScreen.tsx       #   看护 P0：直播/状态/告警/远程安抚/环境联动/行为时间线
+│     ├─ CareScreen.tsx       #   看护 P0：直播/状态/告警/环境联动/行为时间线
 │     ├─ VlogScreen.tsx       #   Vlog  P0：今日精选 + 往期日记
 │     ├─ RecordScreen.tsx     #   档案  P0：资料/AI 健康提示/体重趋势/档案模块
 │     └─ MeScreen.tsx         #   我的：用户/宠物管理/设备联动/设置（含家庭共享/帮助/关于）
@@ -48,7 +48,6 @@ petlog/
 ## 交互（Mock 已可点）
 
 - 顶部头像 → 弹层**切换宠物**（可乐 / 豆豆），各页数据随之刷新
-- 远程安抚三个按钮可点选、切换高亮
 - 环境联动开关可开合
 
 ## 接真后端
