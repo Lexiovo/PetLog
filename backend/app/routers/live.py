@@ -7,15 +7,14 @@ import httpx
 from fastapi import APIRouter
 from fastapi.responses import StreamingResponse
 
-router = APIRouter()
+from ..config import settings
 
-# SRS 的 http_server（云服务器，注意 IP 可能变化）
-SRS_HTTP = "http://" + "192.168.1.100" + ":8080"
+router = APIRouter()
 
 
 @router.get("/live/{path:path}")
 async def live_proxy(path: str):
-    url = f"{SRS_HTTP}/live/{path}"
+    url = f"{settings.SRS_HTTP}/live/{path}"
     client = httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=10.0))
     req = client.build_request("GET", url)
     resp = await client.send(req, stream=True)

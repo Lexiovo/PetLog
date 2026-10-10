@@ -3,13 +3,14 @@
 用法：python push_watchdog.py
 监控逻辑：ffmpeg 进程退出，或 SRS 里没有 test 流，就自动重启推流。
 """
+import os
 import subprocess
 import time
 import urllib.request
 
 FFMPEG = r"D:\PetLog\ffmpeg\ffmpeg.exe"
-CAM_IP = "192.168.1.101"
-SRS_IP = "192.168.1.100"
+CAM_IP = os.getenv("CAM_HOST", "192.168.1.101")
+SRS_IP = os.getenv("SRS_HOST", "192.168.1.100")
 RTSP_URL = f"rtsp://admin:REDACTED_PASSWORD@{CAM_IP}:554/stream1"
 RTMP_URL = f"rtmp://{SRS_IP}:1935/live/test"
 SRS_API = f"http://{SRS_IP}:1985/api/v1/streams/"
