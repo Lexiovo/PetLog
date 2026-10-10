@@ -107,9 +107,19 @@ class HealthInsightOut(CamelModel):
     source: str
 
 
+class AiHistoryItemOut(CamelModel):
+    """AI 分析历史条目；payload 为 camelCase 透传（HealthInsight / AiWeeklyReport）。"""
+
+    id: str
+    kind: Literal["insight", "weeklyReport"]
+    generated_at: str = Field(alias="generatedAt")
+    payload: dict
+
+
 class HealthProfileOut(CamelModel):
     pet_id: str = Field(alias="petId")
     insight: Optional[HealthInsightOut] = None
+    history: list[AiHistoryItemOut] = []
     weight_log: list[WeightEntryOut] = Field(alias="weightLog")
     modules: list[HealthModuleOut]
     records: list[HealthRecordOut]
@@ -138,33 +148,93 @@ class TimelineEventIn(CamelModel):
     type: Literal["rest", "play", "eat", "drink", "toilet", "active"]
     icon: str
     act: str
+    # ai=行为识别自动记录；manual=手动补记。缺省 ai，兼容旧客户端。
+    source: Literal["ai", "manual"] = "ai"
 
 
 class TimelineEventOut(TimelineEventIn):
     id: str
 
 
-class SootheOptionOut(CamelModel):
-    id: str
-    emoji: str
-    label: str
-    active: bool
+# ---------------------------------------------------------------- 行为分析 / Vlog
+# 契约以 src/mock/types.ts 的 BehaviorAnalysis / BehaviorEntry 为准（camelCase 输出）
+class BehaviorEntryOut(CamelModel):
+    """行为分析单条结果（段落级）"""
+
+    timestamp: float
+    time_str: str
+    behavior: str
+    category: str
+    confidence: float
+    description: str
+    alert: bool
+    alert_level: str
+    highlight_score: int
 
 
-class SootheIn(CamelModel):
-    option_id: str = Field(alias="optionId")
+class AnalysisStatsOut(CamelModel):
+    video_duration_sec: float
+    llm_calls: int
+    motion_pct: float
+    total_sec: float
+    segment_count: int = 0
+    key_point_count: int = 0
+    vision_sec: float = 0
 
 
-class SootheResultOut(CamelModel):
-    ok: bool = True
-    option_id: str = Field(alias="optionId")
+class BehaviorAnalysisOut(CamelModel):
+    """POST /vlog/analyze?wait=true 与 GET /vlog/analysis 的 analysis 字段"""
+
+    timeline: list[BehaviorEntryOut]
+    alerts: list[AlertOut]
+    interventions: list[dict]
+    stats: AnalysisStatsOut
+
+
+class AnalysisJobOut(CamelModel):
+    """任务启动响应 / 轮询状态（analysis 仅 done 时非空）"""
+
+    job_id: str
+    status: str  # pending | running | done | failed
+    pet_id: str
+    day: str
+    error: str = ""
+    analysis: Optional[BehaviorAnalysisOut] = None
+
+
+class AnalyzeIn(CamelModel):
+    pet_id: str
+
+
+class VlogGenerateOut(CamelModel):
+    """POST /vlog/generate — 全 camelCase（前端 vlogAnalyzer.ts 同步解析）"""
+
+    clips: list[dict]
+    video_url: str
+    total_sec: float
+    clip_count: int
+    timeline: list[BehaviorEntryOut] = []
+    alerts: list[AlertOut] = []
+    interventions: list[dict] = []
+    vlog: dict = {}
+
+
+class AirQualityOut(CamelModel):
+    """空气质量（米家空气净化器读数，无设备时字段为 null）。"""
+    pm25: Optional[float] = None
+    co2: Optional[float] = None
+    tvoc: Optional[float] = None
+    hcho: Optional[float] = None
+    filter_life: Optional[int] = Field(default=None, alias="filterLife")
 
 
 class EnvironmentOut(CamelModel):
-    temp_c: float = Field(alias="tempC")
-    humidity: float
-    note: str
+    """环境读数；未绑定设备/未配米家云时 tempC/humidity/airQuality 为 null。"""
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
+    humidity: Optional[float] = None
+    note: str = ""
     ac_on: bool = Field(alias="acOn")
+    air_quality: Optional[AirQualityOut] = Field(default=None, alias="airQuality")
     purifier_on: bool = Field(default=False, alias="purifierOn")
 
 
@@ -187,10 +257,53 @@ class DeviceOut(CamelModel):
 
 class AcToggleIn(CamelModel):
     on: bool
+    temp_c: Optional[float] = Field(default=None, alias="tempC")  # 开机设定温度
+    mode: Optional[Literal["auto", "cool", "dry", "heat", "fan"]] = None  # 开机模式
 
 
 class AcToggleOut(CamelModel):
     ac_on: bool = Field(alias="acOn")
+
+
+class ConsultIn(CamelModel):
+    symptoms: str
+    duration: str = ""
+
+
+class ConsultOut(CamelModel):
+    summary: str
+    urgency: Literal["low", "medium", "high"]
+    see_vet: bool = Field(alias="seeVet")
+    home_care: list[str] = Field(alias="homeCare")
+    warning: str
+
+
+class VisionIn(CamelModel):
+    # 可选：不传 = 由模型先判别类别再评估（前端只传图片）；传了 = 单任务评估（兼容旧调用）
+    mode: Optional[Literal["poop", "food", "body"]] = None
+    image_url: str = Field(alias="imageUrl")  # http(s) 或 data URI base64
+
+
+class VisionOut(CamelModel):
+    mode: str
+    verdict: str
+    score: Optional[int] = None  # 便便模式 1-5
+    advice: str
+    detail: str
+
+
+class WeeklyReportOut(CamelModel):
+    title: str
+    body: str
+    highlights: list[str]
+    stars: int  # 1-5 本周健康指数
+
+
+class AlertExplainOut(CamelModel):
+    cause: str
+    severity: Literal["low", "medium", "high"]
+    action: str
+    is_urgent: bool = Field(alias="isUrgent")
 
 
 class PurifierToggleIn(CamelModel):
@@ -201,6 +314,7 @@ class PurifierToggleOut(CamelModel):
     purifier_on: bool = Field(alias="purifierOn")
 
 
+
 class ClimateAutoIn(CamelModel):
     """可选：前端手动喂给 AI 的当前室温（有真传感器时忽略）。"""
 
@@ -209,7 +323,7 @@ class ClimateAutoIn(CamelModel):
 
 
 class ClimateAutoOut(CamelModel):
-    temp_c: float = Field(alias="tempC")
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
     humidity: Optional[float] = None
     decision: bool  # AI/规则判断：是否应开空调
     ac_on: bool = Field(alias="acOn")  # 执行后的空调状态
@@ -253,6 +367,42 @@ class UserOut(CamelModel):
     avatar: str
 
 
+class UserUpdateIn(CamelModel):
+    """改当前账号资料。目前前端只用到 avatar（图片 URI / 图标名）与 name。"""
+
+    name: Optional[str] = None
+    avatar: Optional[str] = None
+
+
+class PushSettingsOut(CamelModel):
+    """App 消息推送偏好。dnd_start/dnd_end 为 24 小时制 HH:mm，跨零点合法（23:00→07:00）。"""
+
+    enabled: bool = True
+    dnd_start: str = Field("23:00", alias="dndStart")
+    dnd_end: str = Field("07:00", alias="dndEnd")
+
+
+class PushSettingsIn(CamelModel):
+    enabled: Optional[bool] = None
+    dnd_start: Optional[str] = Field(None, alias="dndStart")
+    dnd_end: Optional[str] = Field(None, alias="dndEnd")
+
+
 class AuthSessionOut(CamelModel):
     token: str
     user: UserOut
+
+
+# ---------------------------------------------------------------- 账号安全与反馈
+class ChangePasswordIn(CamelModel):
+    old_password: str = Field(min_length=1, alias="oldPassword")
+    new_password: str = Field(min_length=6, alias="newPassword")
+
+
+class FeedbackIn(CamelModel):
+    content: str = Field(min_length=1, max_length=1000)
+
+
+class FeedbackOut(CamelModel):
+    ok: bool = True
+    id: str

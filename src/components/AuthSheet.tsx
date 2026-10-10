@@ -18,7 +18,16 @@ type Mode = 'login' | 'register' | 'forgot';
 /** 宽松校验：含 @ 且两侧非空。后端同样只查「@ in email」。 */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+$/;
 
-export function AuthSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+export function AuthSheet({
+  visible,
+  onClose,
+  onSuccess,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  /** 登录/注册/重置成功后回调（AuthGate 借此直接进入主界面）。 */
+  onSuccess?: () => void;
+}) {
   const { login, register, sendEmailCode, resetPassword } = useAuth();
   const toast = useToast();
 
@@ -92,6 +101,7 @@ export function AuthSheet({ visible, onClose }: { visible: boolean; onClose: () 
         await resetPassword({ email: mail, code: code.trim(), newPassword: password });
         toast('密码已重置', 'check');
       }
+      onSuccess?.();
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : '操作失败，请重试');
@@ -202,13 +212,21 @@ const styles = StyleSheet.create({
   codeRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-end' },
   sendBtn: {
     backgroundColor: colors.brandSoft,
-    borderRadius: radius.md,
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    borderRadius: radius.pill,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
   },
   sendBtnOff: { opacity: 0.5 },
   sendBtnText: { fontSize: 12, fontWeight: '700', color: colors.brandDeep },
-  forgot: { fontSize: 12, color: colors.brandDeep, textAlign: 'center', paddingVertical: 6 },
-  demo: { alignItems: 'center', paddingTop: 2 },
-  demoText: { fontSize: 11, color: colors.ink3 },
+  forgot: { fontSize: 12, color: colors.brandDeep, textAlign: 'center', paddingVertical: 6, fontWeight: '700' },
+  demo: {
+    alignItems: 'center',
+    paddingTop: 2,
+    marginTop: 2,
+    backgroundColor: colors.neutralSoft,
+    borderRadius: radius.md,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  demoText: { fontSize: 11, color: colors.ink2 },
 });

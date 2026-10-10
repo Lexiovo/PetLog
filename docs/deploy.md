@@ -32,8 +32,8 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:////app/data/petlog.db` | **已定：SQLite + 挂载磁盘**（MySQL 成本高放弃）。路径必须落在磁盘挂载点（如 `/app/data/`），放容器内重建即丢；未来上 MySQL 只改此 URL |
-| `AI_PROVIDER` | `mock` | mock / deepseek |
-| `DEEPSEEK_API_KEY` | 空 | 仅后端持有，不进前端 bundle |
+| `AI_PROVIDER` | `mock` | mock（规则引擎）/ deepseek（LLM，已接 MiMo）；生产填 deepseek |
+| `DEEPSEEK_API_KEY` | 空 | **已就绪：小米内部 MiMo**（`xiaomi/mimo-v2.6-pro`，base `https://llm-gateway.example.internal/v1`，OpenAI 兼容 chat/completions 实测通过）。Key 仅后端持有不进 bundle，问过网关同学/网关同学取 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
 | `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | ~~Home Assistant~~（方案 C 已弃用，保留不影响运行） |

@@ -13,6 +13,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -33,8 +34,14 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))  # pbkdf2_sha256$iters$salt$hash
     name: Mapped[str] = mapped_column(String(80), default="")
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 头像：图标名 / emoji，或用户上传后的 data URI / 图片 URL（故用 Text 不限长）
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO 字符串，与 CareStatus.updated_at 同款
+    # App 消息推送偏好：总开关 + 免打扰时段（24 小时制 HH:mm，允许跨零点）。
+    # 用三个专列而非 JSON：dnd_start/dnd_end 是可校验的时间，不是显示字符串。
+    push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    dnd_start: Mapped[str] = mapped_column(String(5), default="23:00")
+    dnd_end: Mapped[str] = mapped_column(String(5), default="07:00")
 
 
 class Device(Base):
@@ -65,6 +72,17 @@ class PetDeviceBinding(Base):
     device_id: Mapped[str] = mapped_column(String(40), ForeignKey("devices.id"), index=True)
 
 
+class Feedback(Base):
+    """用户反馈（帮助与反馈提交落库）。"""
+
+    __tablename__ = "feedbacks"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("fb"))
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    content: Mapped[str] = mapped_column(String(1000))
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
 class AiUsage(Base):
     """AI 功能每日用量（按用户/日期/功能 计数，用于配额限流）。user_key 未登录时为 'anon'。"""
 
@@ -93,7 +111,8 @@ class Pet(Base):
     sex: Mapped[str] = mapped_column(String(10))  # male | female
     age_years: Mapped[float] = mapped_column(Float)
     weight_kg: Mapped[float] = mapped_column(Float)
-    avatar: Mapped[str] = mapped_column(String(20), default="🐾")
+    # 同 User.avatar：图标名 / emoji / 上传后的图片 URI
+    avatar: Mapped[str] = mapped_column(Text, default="🐾")
     neutered: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # None=未知
 
 
@@ -147,6 +166,18 @@ class WeightEntry(Base):
     kg: Mapped[float] = mapped_column(Float)
 
 
+class AiHistoryItem(Base):
+    """AI 分析历史（健康分析 / 健康周报统一快照，payload 与前端同构 camelCase）。"""
+
+    __tablename__ = "ai_history_items"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("ah"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # insight | weeklyReport
+    payload: Mapped[dict] = mapped_column(JSON)  # HealthInsight / AiWeeklyReport
+    generated_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
 class Alert(Base):
     __tablename__ = "alerts"
 
@@ -158,6 +189,9 @@ class Alert(Base):
     desc: Mapped[str] = mapped_column(String(300), default="")
     time: Mapped[str] = mapped_column(String(10))  # HH:mm
     dismissed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # YYYY-MM-DD，支持「今日」过滤；重分析只替换 source='ai' 行
+    date: Mapped[str] = mapped_column(String(10), default="")
+    source: Mapped[str] = mapped_column(String(10), default="ai")  # ai | demo | manual
 
 
 class TimelineEvent(Base):
@@ -169,6 +203,38 @@ class TimelineEvent(Base):
     type: Mapped[str] = mapped_column(String(20))  # BehaviorType
     icon: Mapped[str] = mapped_column(String(10))
     act: Mapped[str] = mapped_column(String(120))
+    # ai=行为识别自动记录（主路径）；manual=用户手动补记
+    source: Mapped[str] = mapped_column(String(10), default="ai")
+    # YYYY-MM-DD，支持「今日」过滤
+    date: Mapped[str] = mapped_column(String(10), default="")
+
+
+class AnalysisRun(Base):
+    """行为分析运行快照 — 段落/关键点/统计的真相源，也是后台任务状态行。
+
+    每 (pet_id, day) 一行，重分析覆盖（segments/key_points 为 JSON 快照，
+    集锦生成只读这里，不再重跑 LLM）。
+    """
+
+    __tablename__ = "analysis_runs"
+    __table_args__ = (UniqueConstraint("pet_id", "day", name="uq_analysis_pet_day"),)
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("arun"))
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD
+    status: Mapped[str] = mapped_column(String(10), default="pending")  # pending|running|done|failed
+    video_path: Mapped[str] = mapped_column(String(500), default="")
+    video_duration_sec: Mapped[float] = mapped_column(Float, default=0)
+    video_start_hhmm: Mapped[str] = mapped_column(String(5), default="00:00")  # 视频 t=0 的墙钟
+    segments: Mapped[dict] = mapped_column(JSON, default=list)  # canonical 段落快照
+    key_points: Mapped[dict] = mapped_column(JSON, default=list)
+    interventions: Mapped[dict] = mapped_column(JSON, default=list)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)  # camelCase 统计
+    llm_calls_used: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str] = mapped_column(String(500), default="")
+    created_at: Mapped[str] = mapped_column(String(40), default="")
+    updated_at: Mapped[str] = mapped_column(String(40), default="")
+    finished_at: Mapped[str] = mapped_column(String(40), default="")
 
 
 class CareStatus(Base):
@@ -184,29 +250,30 @@ class CareStatus(Base):
     updated_at: Mapped[str] = mapped_column(String(40))  # ISO
 
 
-class SootheOption(Base):
-    __tablename__ = "soothe_options"
-
-    id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    emoji: Mapped[str] = mapped_column(String(10))
-    label: Mapped[str] = mapped_column(String(40))
-
-
-class PetSootheActive(Base):
-    __tablename__ = "pet_soothe_active"
-
-    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
-    option_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
-
-
 class Environment(Base):
-    """全局环境单例行（id 固定为 'default'）。"""
+    """全局环境单例行（id 固定为 'default'）。
+    temp_c/humidity 仅在真实传感器读取后写入，无设备时为 null（不写死演示值）。"""
 
     __tablename__ = "environment"
 
     id: Mapped[str] = mapped_column(String(20), primary_key=True, default="default")
-    temp_c: Mapped[float] = mapped_column(Float, default=27.5)
-    humidity: Mapped[float] = mapped_column(Float, default=55)
+    temp_c: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    humidity: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     note: Mapped[str] = mapped_column(String(200), default="")
-    ac_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    ac_on: Mapped[bool] = mapped_column(Boolean, default=False)
     purifier_on: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Notification(Base):
+    """App 内消息中心收件箱（推送落库；飞书 webhook 等外部推送另发）。"""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("ntf"))
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    desc: Mapped[str] = mapped_column(String(300), default="")
+    tone: Mapped[str] = mapped_column(String(20), default="brand")  # brand | warn | accent
+    icon: Mapped[str] = mapped_column(String(20), default="bell")
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO

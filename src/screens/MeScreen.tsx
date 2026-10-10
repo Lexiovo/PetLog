@@ -1,46 +1,112 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { Card, SectionTitle, Skeleton } from '../components/ui';
+import React, { useEffect, useState } from 'react';
+import { Linking, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Card, SectionTitle, Skeleton, Toggle } from '../components/ui';
 import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PetForm } from '../components/PetForm';
 import { AuthSheet } from '../components/AuthSheet';
+import { Avatar, pickAvatarImage } from '../components/Avatar';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
 import { usePet } from '../context/PetContext';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
-import { colors, radius, shadow } from '../theme';
-import { Pet, Device, SettingGroup, SettingRow } from '../mock/types';
+import { colors, radius } from '../theme';
+import { Pet, Device, PushSettings, SettingGroup, SettingRow } from '../mock/types';
 import { Icon } from '../components/Icon';
+import { CatMark } from '../components/Deco';
+
+/** 设备类型：摄像头 / 空调（空调伴侣）/ 传感器 / 空气净化器。 */
+type DevType = Device['deviceType'];
+
+const DEV_LABEL: Record<DevType, string> = {
+  camera: '摄像头',
+  ac_partner: '空调',
+  sensor: '传感器',
+  purifier: '空气净化器',
+};
+
+const DEV_ICON: Record<DevType, string> = {
+  camera: 'camera',
+  ac_partner: 'wind',
+  sensor: 'thermometer',
+  purifier: 'sparkles',
+};
+
+/** 24 小时制 HH:mm。跨零点合法（23:00 → 07:00）。 */
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** 帮助与反馈里的常见问题（静态 mock）。 */
 const FAQ = [
   { q: '如何添加多只宠物？', a: '在「我的 · 我的宠物」点「添加」，或看护页顶部切换头里的「添加宠物」。' },
-  { q: '抓拍的照片存在哪里？', a: '看护页点「📸 抓拍」后会自动保存到本地相册。' },
+  { q: '抓拍的照片存在哪里？', a: '看护页点「抓拍」后会自动保存到本地相册。' },
   { q: '体重趋势支持多长时间？', a: '健康档案的体重趋势支持近 3 月 / 近 6 月 / 近一年三档折线图。' },
   { q: '告警和通知从哪里来？', a: '基于 AI 行为识别，告警与 Vlog 通过 App 消息主动推送，可在看护页处理告警，点铃铛查看通知中心。' },
 ];
 
 export function MeScreen() {
+  const [feedbackText, setFeedbackText] = useState('');
+  // 账号与安全（改密码 / 注销）
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [changingPwd, setChangingPwd] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [sendingFeedback, setSendingFeedback] = useState(false);
   const { pets, currentPetId, setCurrentPetId, refresh } = usePet();
   const toast = useToast();
-  const { user, ready, logout } = useAuth();
+  const { user, ready, logout, updateUser } = useAuth();
   const groups = useAsync(() => api.getSettingGroups(), []);
 
-  // 设备绑定（摄像头等）
+  // 设备绑定（摄像头 / 空调 / 空气净化器）
   const [deviceVersion, setDeviceVersion] = useState(0);
   const devices = useAsync(() => api.getDevices(), [deviceVersion]);
-  const [deviceSheet, setDeviceSheet] = useState(false);
+  const deviceList = devices.data ?? [];
+  // 三类设备都绑定了才在「设备管理」右侧显示「已连接」
+  const allConnected =
+    deviceList.some((d) => d.deviceType === 'camera') &&
+    deviceList.some((d) => d.deviceType === 'ac_partner') &&
+    deviceList.some((d) => d.deviceType === 'purifier');
+  // 设备类型 → 真实绑定状态文案（由 deviceList 驱动，不再写死）
+  function deviceRowValue(rowId: string): string | undefined {
+    const type = rowId === 'ac' ? 'ac_partner' : rowId === 'purifier' ? 'purifier' : 'camera';
+    const dev = deviceList.find((d) => d.deviceType === type);
+    return dev ? '已连接' : undefined;
+  }
+
+  const [deviceSheet, setDeviceSheet] = useState<DevType | null>(null);
   const [camFormOpen, setCamFormOpen] = useState(false);
   const [camName, setCamName] = useState('');
   const [camUrl, setCamUrl] = useState('');
+  const [devType, setDevType] = useState<DevType>('camera');
   const [addingDevice, setAddingDevice] = useState(false);
 
+  // App 消息推送偏好（总开关 + 免打扰时段）
+  const [pushSheet, setPushSheet] = useState(false);
+  const [push, setPush] = useState<PushSettings | null>(null);
+  const [dndStart, setDndStart] = useState('23:00');
+  const [dndEnd, setDndEnd] = useState('07:00');
+  const [savingPush, setSavingPush] = useState(false);
+
+  // 打开推送弹窗时拉一次最新偏好
+  useEffect(() => {
+    if (!pushSheet) return;
+    let alive = true;
+    api.getPushSettings().then((p) => {
+      if (!alive) return;
+      setPush(p);
+      setDndStart(p.dndStart);
+      setDndEnd(p.dndEnd);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [pushSheet]);
+
   // 弹窗态
-  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | null>(null);
+  const [detail, setDetail] = useState<'settings' | 'family' | 'help' | 'about' | 'privacy' | 'terms' | 'security' | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -73,56 +139,120 @@ export function MeScreen() {
   async function onDeletePet() {
     if (!confirmDel) return;
     setDeleting(true);
-    await api.deletePet(confirmDel.id);
-    setDeleting(false);
-    setConfirmDel(null);
-    refresh();
-    toast('已删除宠物', 'trash');
+    try {
+      await api.deletePet(confirmDel.id);
+      setConfirmDel(null);
+      setManageOpen(true); // 回到管理列表看删除结果
+      refresh();
+      toast('已删除宠物', 'trash');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '删除失败，请重试');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  /** 账户头像：相册选一张 → 写回当前账号资料。 */
+  async function onPickMyAvatar() {
+    try {
+      const uri = await pickAvatarImage();
+      if (!uri) return;
+      await updateUser({ avatar: uri });
+      toast('头像已更新', 'check');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '选图失败，请重试');
+    }
   }
 
   async function onAddCamera() {
     if (!camName.trim() || !camUrl.trim()) return;
     setAddingDevice(true);
-    await api.addDevice({
-      provider: 'rtsp',
-      providerDeviceId: camUrl.trim(),
-      deviceType: 'camera',
-      displayName: camName.trim(),
-    });
-    setAddingDevice(false);
-    setCamFormOpen(false);
-    setCamName('');
-    setCamUrl('');
-    setDeviceVersion((v) => v + 1);
-    toast('已添加摄像头', 'check');
+    try {
+      await api.addDevice({
+        provider: devType === 'camera' ? 'rtsp' : 'xiaomi',
+        providerDeviceId: camUrl.trim(),
+        deviceType: devType,
+        displayName: camName.trim(),
+      });
+      setCamFormOpen(false);
+      setCamName('');
+      setCamUrl('');
+      setDeviceVersion((v) => v + 1);
+      toast('已添加设备', 'check');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '添加失败，请重试');
+    } finally {
+      setAddingDevice(false);
+    }
   }
 
   async function onDeleteDevice(id: string) {
-    await api.deleteDevice(id);
-    setDeviceVersion((v) => v + 1);
-    toast('已删除设备', 'trash');
+    try {
+      await api.deleteDevice(id);
+      setDeviceVersion((v) => v + 1);
+      toast('已删除设备', 'trash');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '删除失败，请重试');
+    }
   }
 
-  /** 设置行点击：设置 / 帮助 / 关于打开详情，其余给出即时反馈。 */
+  /** 推送总开关：即时落库，不关弹窗。 */
+  async function onTogglePush(enabled: boolean) {
+    if (!push) return;
+    const prev = push;
+    setPush({ ...push, enabled }); // 乐观更新
+    try {
+      const next = await api.updatePushSettings({ enabled });
+      setPush(next);
+    } catch (e) {
+      setPush(prev);
+      toast(e instanceof Error ? e.message : '保存失败，请重试');
+    }
+  }
+
+  /** 保存免打扰时段（24 小时制 HH:mm，允许跨零点）。 */
+  async function onSaveDnd() {
+    const s = dndStart.trim();
+    const e = dndEnd.trim();
+    if (!HHMM.test(s) || !HHMM.test(e)) {
+      toast('时段格式应为 24 小时制 HH:mm，如 23:00');
+      return;
+    }
+    if (s === e) {
+      toast('开始与结束时间不能相同');
+      return;
+    }
+    setSavingPush(true);
+    try {
+      const next = await api.updatePushSettings({ dndStart: s, dndEnd: e });
+      setPush(next);
+      setPushSheet(false);
+      toast('免打扰时段已保存', 'check');
+    } catch (err) {
+      toast(err instanceof Error ? err.message : '保存失败，请重试');
+    } finally {
+      setSavingPush(false);
+    }
+  }
+
+  /** 设置行点击：设备 / 推送打开对应弹窗，其余进详情。 */
   function onSettingPress(row: SettingRow) {
     switch (row.id) {
       case 'settings':
         setDetail('settings');
         break;
       case 'camera':
-        setDeviceSheet(true);
+        setDeviceSheet('camera');
         break;
-      case 'climate':
-        toast('智能家居联动已连接');
+      case 'ac':
+        setDeviceSheet('ac_partner');
         break;
-      case 'ha':
-        toast('Home Assistant 配置已同步');
+      case 'purifier':
+        setDeviceSheet('purifier');
         break;
       case 'appPush':
-        toast('App 消息推送：已开启', 'bell');
-        break;
-      case 'dnd':
-        toast('免打扰时段：23:00–07:00');
+        // 进推送弹窗：总开关 + 免打扰时段（HH:mm）一并编辑
+        setPushSheet(true);
         break;
       default:
         toast(row.label);
@@ -131,27 +261,30 @@ export function MeScreen() {
 
   return (
     <>
-      <TitleHeader title="我的" />
+      <TitleHeader title="我的" mark="bar" deco />
       <ScreenBody>
         {!ready ? (
           <Card style={styles.meHead}>
-            <View style={styles.meAva}>
-              <Icon name="user" size={26} color="#fff" strokeWidth={2} />
-            </View>
+            <Avatar value="user" size={58} bg={colors.brand} color="#FFFFFF" />
             <View style={{ flex: 1 }}>
-              <Skeleton height={30} style={{ width: 140 }} />
+              <Skeleton height={28} style={{ width: 140 }} />
             </View>
           </Card>
         ) : user ? (
           <Card style={styles.meHead}>
-            <View style={styles.meAva}>
-              <Icon name="user" size={26} color="#fff" strokeWidth={2} />
-            </View>
+            {/* 点头像换账户头像 */}
+            <TouchableOpacity activeOpacity={0.8} onPress={onPickMyAvatar} style={styles.meAvaTap}>
+              <Avatar value={user.avatar} size={58} bg={colors.brandSoft} />
+              <View style={styles.meAvaBadge}>
+                <Icon name="camera" size={11} color="#FFFFFF" strokeWidth={2.2} />
+              </View>
+            </TouchableOpacity>
             <View style={{ flex: 1 }}>
               <Text style={styles.meName}>{user.name}</Text>
-              <Text style={styles.meSub}>
-                {user.email} · {pets.length} 只宠物
+              <Text style={styles.meSub} numberOfLines={1}>
+                {user.email}
               </Text>
+              <Text style={styles.meSubMeta}>{pets.length} 只宠物</Text>
             </View>
             <TouchableOpacity
               hitSlop={8}
@@ -163,14 +296,15 @@ export function MeScreen() {
             >
               <Text style={styles.meLogout}>退出</Text>
             </TouchableOpacity>
+            <TouchableOpacity hitSlop={8} activeOpacity={0.7} onPress={() => setDetail('security')}>
+              <Text style={[styles.meLogout, { color: colors.ink3 }]}>安全</Text>
+            </TouchableOpacity>
           </Card>
         ) : (
           // 未登录：整卡即入口，点按打开邮箱登录
           <TouchableOpacity activeOpacity={0.7} onPress={() => setAuthOpen(true)}>
             <Card style={styles.meHead}>
-              <View style={styles.meAva}>
-                <Icon name="user" size={26} color="#fff" strokeWidth={2} />
-              </View>
+              <Avatar value="user" size={58} bg={colors.brand} color="#FFFFFF" />
               <View style={{ flex: 1 }}>
                 <Text style={styles.meName}>未登录</Text>
                 <Text style={styles.meSub}>登录后可同步宠物档案与多端数据</Text>
@@ -194,10 +328,16 @@ export function MeScreen() {
                   toast(`已切换到 ${p.name}`);
                 }}
               >
-                <View style={[styles.petCircle, active && styles.petCircleOn]}>
-                  <Text style={styles.petAva}>{p.avatar}</Text>
-                </View>
+                {/* 头像环画在 Avatar 内部：图片 absoluteFill 铺满，不再被外层 border 内缩裁掉 */}
+                <Avatar
+                  value={p.avatar}
+                  size={52}
+                  bg={colors.brandSoft}
+                  ring={active ? colors.brand : undefined}
+                  style={styles.petCircle}
+                />
                 <Text style={[styles.petItemName, active && styles.petItemNameOn]}>{p.name}</Text>
+                {active ? <View style={styles.petUnderline} /> : null}
               </TouchableOpacity>
             );
           })}
@@ -209,26 +349,44 @@ export function MeScreen() {
           </TouchableOpacity>
         </Card>
 
-        {groups.loading || !groups.data
-          ? <Skeleton height={120} />
-          : groups.data.map((g) => <SettingsGroup key={g.id} group={g} onRowPress={onSettingPress} />)}
+        {groups.loading || !groups.data ? (
+          <Skeleton height={120} />
+        ) : (
+          groups.data.map((g) => (
+            <SettingsGroup
+              key={g.id}
+              group={
+                g.id === 'device'
+                  ? {
+                      ...g,
+                      rows: g.rows.map((r) => ({ ...r, value: deviceRowValue(r.id) })),
+                    }
+                  : g
+              }
+              onRowPress={onSettingPress}
+              status={g.id === 'device' ? (allConnected ? '已连接' : undefined) : undefined}
+              rowSwitch={g.id === 'push' && push ? push.enabled : undefined}
+              onRowSwitch={g.id === 'push' ? onTogglePush : undefined}
+            />
+          ))
+        )}
       </ScreenBody>
 
       {/* 设置 */}
       <Sheet visible={detail === 'settings'} onClose={() => setDetail(null)} title="设置">
         <View style={styles.listCardFlat}>
           <SettingItem
-            row={{ id: 'family', icon: '👥', label: '家庭成员共享' }}
+            row={{ id: 'family', icon: 'users', label: '家庭成员共享' }}
             last={false}
             onPress={() => setDetail('family')}
           />
           <SettingItem
-            row={{ id: 'help', icon: '❓', label: '帮助与反馈' }}
+            row={{ id: 'help', icon: 'help', label: '帮助与反馈' }}
             last={false}
             onPress={() => setDetail('help')}
           />
           <SettingItem
-            row={{ id: 'about', icon: 'ℹ️', label: '关于 PetLog', value: 'v0.1' }}
+            row={{ id: 'about', icon: 'info', label: '关于 PetLog', value: 'v0.1' }}
             last
             onPress={() => setDetail('about')}
           />
@@ -241,14 +399,12 @@ export function MeScreen() {
         <Text style={styles.aboutDesc}>
           生成邀请链接后发给家人，对方加入即可共同查看宠物的看护画面、健康档案与每日 Vlog。
         </Text>
-        <PrimaryButton
-          label="生成邀请链接"
-          style={{ marginTop: 16 }}
-          onPress={() => {
-            setDetail(null);
-            toast('已生成家庭共享邀请链接', 'share');
-          }}
-        />
+        <View style={styles.soonBadge}>
+          <Text style={styles.soonText}>🚀 即将上线</Text>
+        </View>
+        <Text style={styles.aboutDesc}>
+          家庭共享开发中，敬请期待。当前账号数据仅本人可见（服务端按账号隔离）。
+        </Text>
       </Sheet>
 
       {/* 帮助与反馈 */}
@@ -264,28 +420,147 @@ export function MeScreen() {
         </View>
         <Text style={[styles.blockTitle, { marginTop: 18 }]}>联系我们</Text>
         <View style={styles.contactRow}>
-          <Text style={styles.contactEm}>💬</Text>
+          <View style={styles.contactIcon}>
+            <Icon name="message" size={17} color={colors.brandDeep} strokeWidth={1.9} />
+          </View>
           <Text style={styles.contactText}>App 内意见反馈</Text>
         </View>
-        <View style={styles.contactRow}>
-          <Text style={styles.contactEm}>📮</Text>
-          <Text style={styles.contactText}>support@petlog.app</Text>
-        </View>
+        <TouchableOpacity
+          style={styles.contactRow}
+          activeOpacity={0.7}
+          onPress={() =>
+            void Linking.openURL('mailto:3177993573@qq.com?subject=PetLog 反馈').catch(() =>
+              toast('请用邮件客户端联系 3177993573@qq.com'),
+            )
+          }
+        >
+          <View style={styles.contactIcon}>
+            <Icon name="mail" size={17} color={colors.brandDeep} strokeWidth={1.9} />
+          </View>
+          <Text style={[styles.contactText, { color: colors.brandDeep, fontWeight: '700' }]}>
+            3177993573@qq.com ›
+          </Text>
+        </TouchableOpacity>
+        <Field
+          label="反馈内容"
+          value={feedbackText}
+          onChangeText={setFeedbackText}
+          placeholder="描述问题或建议，我们会认真看每一条"
+          multiline
+        />
         <PrimaryButton
-          label="提交反馈"
+          label={sendingFeedback ? '提交中…' : '提交反馈'}
           style={{ marginTop: 16 }}
-          onPress={() => {
-            setDetail(null);
-            toast('反馈已提交，感谢支持 🐾', 'check');
+          loading={sendingFeedback}
+          disabled={!feedbackText.trim()}
+          onPress={async () => {
+            setSendingFeedback(true);
+            try {
+              await api.submitFeedback(feedbackText.trim());
+              setFeedbackText('');
+              setDetail(null);
+              toast('反馈已提交，感谢支持 🐾', 'check');
+            } catch {
+              toast('提交失败，请稍后重试');
+            } finally {
+              setSendingFeedback(false);
+            }
           }}
         />
+      </Sheet>
+
+      {/* 账号与安全 */}
+      <Sheet visible={detail === 'security'} onClose={() => setDetail(null)} title="账号与安全" tall>
+        <Text style={styles.blockTitle}>修改密码</Text>
+        <Field label="当前密码" value={oldPwd} onChangeText={setOldPwd} placeholder="输入当前密码" secureTextEntry />
+        <View style={{ height: 10 }} />
+        <Field label="新密码" value={newPwd} onChangeText={setNewPwd} placeholder="至少 6 位" secureTextEntry />
+        <PrimaryButton
+          label={changingPwd ? '提交中…' : '修改密码'}
+          style={{ marginTop: 14 }}
+          loading={changingPwd}
+          disabled={!oldPwd || newPwd.length < 6}
+          onPress={async () => {
+            setChangingPwd(true);
+            try {
+              await api.changePassword({ oldPassword: oldPwd, newPassword: newPwd });
+              setOldPwd('');
+              setNewPwd('');
+              setDetail(null);
+              toast('密码已修改，请用新密码重新登录', 'check');
+              await logout();
+            } catch (e) {
+              toast(e instanceof Error ? e.message : '修改失败，请检查当前密码');
+            } finally {
+              setChangingPwd(false);
+            }
+          }}
+        />
+
+        <Text style={[styles.blockTitle, { marginTop: 26 }]}>危险操作</Text>
+        <Text style={styles.aboutDesc}>
+          注销账号将删除你的全部数据：宠物档案、健康记录、设备绑定、反馈——此操作不可恢复。
+        </Text>
+        <GhostButton
+          label="注销账号并删除全部数据"
+          tone="danger"
+          style={{ marginTop: 12 }}
+          onPress={() => setConfirmDelete(true)}
+        />
+      </Sheet>
+
+      {/* 注销二次确认 */}
+      <ConfirmSheet
+        visible={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        loading={deletingAccount}
+        title="注销账号"
+        message="确认删除账号及全部数据？此操作不可恢复。"
+        onConfirm={async () => {
+          setDeletingAccount(true);
+          try {
+            await api.deleteAccount();
+            setConfirmDelete(false);
+            setDetail(null);
+            await logout();
+            toast('账号已注销', 'trash');
+          } catch {
+            toast('注销失败，请稍后重试');
+            setDeletingAccount(false);
+          }
+        }}
+      />
+
+      {/* 隐私政策 / 用户协议 */}
+      <Sheet visible={detail === 'privacy' || detail === 'terms'} onClose={() => setDetail('about')} title={detail === 'privacy' ? '隐私政策' : '用户协议'} tall>
+        <Text style={styles.aboutDesc}>
+          {detail === 'privacy'
+            ? `我们重视你和毛孩子的隐私：
+
+· 账号仅需邮箱与密码，密码经加盐哈希存储，任何人（包括我们）无法反推明文
+· 宠物资料、健康档案、看护数据按账号隔离存储，其他用户无法访问
+· 摄像头画面仅在你的设备与你绑定的账号之间传输
+· AI 分析所需的健康数据仅用于生成分析结果，不会用于其他用途
+· 你可以随时删除宠物与账号数据
+
+如有隐私相关问题，请联系 3177993573@qq.com`
+            : `欢迎使用 PetLog：
+
+· 本应用提供宠物看护、健康记录与 AI 分析辅助功能
+· AI 问诊/分析仅供参考，不能替代执业兽医的诊断与治疗
+· 请勿将本应用用于任何违法或有害动物福利的用途
+· 摄像头、空调等设备的绑定与控制需获得设备所有者授权
+· 服务可能因维护而短暂中断，我们会尽量提前通知
+
+继续使用即表示你已阅读并同意本协议。`}
+        </Text>
       </Sheet>
 
       {/* 关于 PetLog */}
       <Sheet visible={detail === 'about'} onClose={() => setDetail('settings')} title="关于 PetLog">
         <View style={styles.aboutWrap}>
           <View style={styles.aboutLogo}>
-            <Text style={styles.aboutLogoEm}>🐾</Text>
+            <CatMark size={42} color={colors.ink} />
           </View>
           <Text style={styles.aboutName}>PetLog</Text>
           <Text style={styles.aboutVer}>版本 v0.1</Text>
@@ -294,9 +569,9 @@ export function MeScreen() {
           </Text>
         </View>
         <View style={[styles.listCardFlat, { marginTop: 16 }]}>
-          <SettingItem row={{ id: 'privacy', icon: '🔒', label: '隐私政策' }} last={false} onPress={() => toast('隐私政策')} />
-          <SettingItem row={{ id: 'terms', icon: '📄', label: '用户协议' }} last={false} onPress={() => toast('用户协议')} />
-          <SettingItem row={{ id: 'ver', icon: 'ℹ️', label: '检查更新', value: '已是最新' }} last onPress={() => toast('已是最新版本', 'check')} />
+          <SettingItem row={{ id: 'privacy', icon: 'lock', label: '隐私政策' }} last={false} onPress={() => setDetail('privacy')} />
+          <SettingItem row={{ id: 'terms', icon: 'fileText', label: '用户协议' }} last={false} onPress={() => setDetail('terms')} />
+          <SettingItem row={{ id: 'ver', icon: 'info', label: '版本', value: 'v0.1' }} last onPress={() => toast('当前版本 v0.1')} />
         </View>
       </Sheet>
 
@@ -305,9 +580,7 @@ export function MeScreen() {
         <View style={{ gap: 10 }}>
           {pets.map((p) => (
             <View key={p.id} style={styles.mgRow}>
-              <View style={styles.mgAva}>
-                <Text style={styles.mgAvaEm}>{p.avatar}</Text>
-              </View>
+              <Avatar value={p.avatar} size={44} bg={colors.brandSoft} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.mgName}>{p.name}</Text>
                 <Text style={styles.mgMeta}>
@@ -328,7 +601,11 @@ export function MeScreen() {
                 hitSlop={6}
                 style={styles.mgBtn}
                 disabled={pets.length <= 1}
-                onPress={() => setConfirmDel(p)}
+                onPress={() => {
+                  // RN 两个 Modal 叠着不可靠：先关管理弹窗，再开确认弹窗
+                  setManageOpen(false);
+                  setConfirmDel(p);
+                }}
               >
                 <Text style={[styles.mgBtnText, { color: pets.length <= 1 ? colors.ink3 : colors.danger }]}>
                   删除
@@ -338,7 +615,7 @@ export function MeScreen() {
           ))}
         </View>
         <PrimaryButton
-          label="＋ 添加宠物"
+          label="添加宠物"
           style={{ marginTop: 14 }}
           onPress={() => {
             setManageOpen(false);
@@ -347,17 +624,34 @@ export function MeScreen() {
         />
       </Sheet>
 
-      {/* 设备管理（摄像头） */}
-      <Sheet visible={deviceSheet} onClose={() => { setDeviceSheet(false); setCamFormOpen(false); }} title="设备管理" tall>
-        {(devices.data ?? []).filter((d) => d.deviceType === 'camera').length === 0 ? (
-          <Text style={styles.aboutDesc}>暂无摄像头，点下方「添加摄像头」绑定你的设备</Text>
+      {/* 设备管理：按入口类型过滤（摄像头 / 空调 / 空气净化器） */}
+      <Sheet
+        visible={!!deviceSheet}
+        onClose={() => {
+          setDeviceSheet(null);
+          setCamFormOpen(false);
+        }}
+        title={deviceSheet ? DEV_LABEL[deviceSheet] : '设备'}
+        tall
+      >
+        {deviceList.filter((d) => d.deviceType === deviceSheet).length === 0 ? (
+          <Text style={styles.aboutDesc}>
+            暂无{deviceSheet ? DEV_LABEL[deviceSheet] : '设备'}，点下方「添加」绑定你的设备
+          </Text>
         ) : (
           <View style={{ gap: 10 }}>
-            {(devices.data ?? [])
-              .filter((d) => d.deviceType === 'camera')
+            {deviceList
+              .filter((d) => d.deviceType === deviceSheet)
               .map((d) => (
                 <View key={d.id} style={styles.mgRow}>
-                  <Text style={styles.mgAvaEm}>📷</Text>
+                  <View style={styles.mgAva}>
+                    <Icon
+                      name={DEV_ICON[d.deviceType] ?? 'camera'}
+                      size={20}
+                      color={colors.brandDeep}
+                      strokeWidth={1.9}
+                    />
+                  </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.mgName}>{d.displayName}</Text>
                     <Text style={styles.mgMeta} numberOfLines={1}>{d.providerDeviceId}</Text>
@@ -371,12 +665,24 @@ export function MeScreen() {
         )}
         {camFormOpen ? (
           <>
-            <Field label="名称" value={camName} onChangeText={setCamName} placeholder="如 客厅摄像头" />
+            {/* 类型由入口锁定：从「空调管理」进来的只加空调，不会加出列表里看不到的设备 */}
             <Field
-              label="流名"
+              label="名称"
+              value={camName}
+              onChangeText={setCamName}
+              placeholder={
+                devType === 'camera'
+                  ? '如 客厅摄像头'
+                  : devType === 'ac_partner'
+                    ? '如 客厅空调'
+                    : '如 客厅空气净化器'
+              }
+            />
+            <Field
+              label={devType === 'camera' ? '流名' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder="如 test（推流命令里的流名，需一致）"
+              placeholder={devType === 'camera' ? '如 test（推流命令里的流名，需一致）' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>
@@ -390,8 +696,59 @@ export function MeScreen() {
             </SheetActions>
           </>
         ) : (
-          <PrimaryButton label="＋ 添加摄像头" style={{ marginTop: 14 }} onPress={() => setCamFormOpen(true)} />
+          <PrimaryButton
+            label={`添加${deviceSheet ? DEV_LABEL[deviceSheet] : '设备'}`}
+            style={{ marginTop: 14 }}
+            onPress={() => {
+              if (deviceSheet) setDevType(deviceSheet);
+              setCamFormOpen(true);
+            }}
+          />
         )}
+      </Sheet>
+
+      {/* App 消息推送：总开关 + 免打扰时段（24 小时制） */}
+      <Sheet visible={pushSheet} onClose={() => setPushSheet(false)} title="App 消息推送">
+        <View style={styles.listCardFlat}>
+          <View style={[styles.listRow, styles.listRowBorder]}>
+            <View style={styles.listIc}>
+              <Icon name="bell" size={18} color={colors.brandDeep} />
+            </View>
+            <Text style={styles.listLabel}>接收推送</Text>
+            <Toggle value={!!push?.enabled} onChange={onTogglePush} />
+          </View>
+        </View>
+
+        <Text style={[styles.blockTitle, { marginTop: 18 }]}>告警免打扰时段</Text>
+        <Text style={styles.pushHint}>
+          该时段内不打扰你，告警仍会照常记录。24 小时制，可跨零点（如 23:00 → 07:00）。
+        </Text>
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="开始"
+              value={dndStart}
+              onChangeText={setDndStart}
+              placeholder="23:00"
+              keyboardType="numbers-and-punctuation"
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field
+              label="结束"
+              value={dndEnd}
+              onChangeText={setDndEnd}
+              placeholder="07:00"
+              keyboardType="numbers-and-punctuation"
+            />
+          </View>
+        </View>
+        <PrimaryButton
+          label="保存时段"
+          style={{ marginTop: 12 }}
+          loading={savingPush}
+          onPress={onSaveDnd}
+        />
       </Sheet>
 
       {/* 邮箱登录 / 注册 */}
@@ -409,9 +766,12 @@ export function MeScreen() {
 
       <ConfirmSheet
         visible={!!confirmDel}
-        onClose={() => setConfirmDel(null)}
+        onClose={() => {
+          setConfirmDel(null);
+          setManageOpen(true); // 取消删除后回到管理列表
+        }}
         onConfirm={onDeletePet}
-        loading={deleting}
+        loading={deletingAccount}
         title="删除宠物"
         message={confirmDel ? `删除「${confirmDel.name}」的全部档案与记录？此操作不可撤销。` : undefined}
       />
@@ -422,16 +782,31 @@ export function MeScreen() {
 function SettingsGroup({
   group,
   onRowPress,
+  status,
+  rowSwitch,
+  onRowSwitch,
 }: {
   group: SettingGroup;
   onRowPress: (row: SettingRow) => void;
+  /** 章节标题右侧的纯文本状态（如「已连接」），不可点。 */
+  status?: string;
+  /** 行内开关的当前值（只作用于 kind=switch 的行）。 */
+  rowSwitch?: boolean;
+  onRowSwitch?: (v: boolean) => void;
 }) {
   return (
     <>
-      {group.title ? <SectionTitle title={group.title} priority={group.priority} /> : null}
+      {group.title ? <SectionTitle title={group.title} more={status} doodle /> : null}
       <Card style={styles.listCard}>
         {group.rows.map((r, i) => (
-          <SettingItem key={r.id} row={r} last={i === group.rows.length - 1} onPress={() => onRowPress(r)} />
+          <SettingItem
+            key={r.id}
+            row={r}
+            last={i === group.rows.length - 1}
+            onPress={() => onRowPress(r)}
+            switchOn={r.kind === 'switch' ? rowSwitch : undefined}
+            onSwitch={r.kind === 'switch' ? onRowSwitch : undefined}
+          />
         ))}
       </Card>
     </>
@@ -442,71 +817,93 @@ function SettingItem({
   row,
   last,
   onPress,
+  switchOn,
+  onSwitch,
 }: {
   row: SettingRow;
   last: boolean;
   onPress: () => void;
+  switchOn?: boolean;
+  onSwitch?: (v: boolean) => void;
 }) {
   return (
-    <TouchableOpacity
-      style={[styles.listRow, !last && styles.listRowBorder]}
-      activeOpacity={0.6}
-      onPress={onPress}
-    >
-      <View style={styles.listIc}>
-        <Icon name={row.icon} size={18} color={colors.brandDeep} />
-      </View>
-      <Text style={styles.listLabel}>{row.label}</Text>
-      {row.value ? <Text style={styles.listVal}>{row.value}</Text> : null}
-      <View style={styles.chev}>
-        <Icon name="chevron-right" size={16} color={colors.ink3} strokeWidth={2} />
-      </View>
-    </TouchableOpacity>
+    <View style={[styles.listRow, !last && styles.listRowBorder]}>
+      {/* 行身可点进详情；开关是兄弟节点，不会被行身抢走点击 */}
+      <TouchableOpacity style={styles.listRowMain} activeOpacity={0.6} onPress={onPress}>
+        <View style={styles.listIc}>
+          <Icon name={row.icon} size={18} color={colors.brandDeep} />
+        </View>
+        <Text style={styles.listLabel}>{row.label}</Text>
+        {row.value ? <Text style={styles.listVal}>{row.value}</Text> : null}
+      </TouchableOpacity>
+      {onSwitch !== undefined ? (
+        <Toggle value={!!switchOn} onChange={onSwitch} />
+      ) : (
+        <TouchableOpacity style={styles.chev} activeOpacity={0.6} onPress={onPress} hitSlop={8}>
+          <Icon name="chevron-right" size={16} color={colors.ink3} strokeWidth={2} />
+        </TouchableOpacity>
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   meHead: { flexDirection: 'row', gap: 14, alignItems: 'center' },
-  meAva: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+  meAvaTap: { position: 'relative' },
+  meAvaBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     backgroundColor: colors.brand,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.card,
   },
-  meName: { fontSize: 17, fontWeight: '800', color: colors.ink },
-  meSub: { fontSize: 12, color: colors.ink3, marginTop: 4 },
+  meName: { fontSize: 18, fontWeight: '800', color: colors.ink, letterSpacing: -0.2 },
+  meSub: { fontSize: 12, color: colors.ink3, marginTop: 3 },
+  meSubMeta: { fontSize: 11, color: colors.ink3, marginTop: 2 },
   meLoginLink: { fontSize: 13, fontWeight: '700', color: colors.brandDeep },
   meLogout: { fontSize: 13, fontWeight: '700', color: colors.danger },
 
   petsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 18 },
-  petItem: { alignItems: 'center' },
-  petCircle: {
+  petItem: { alignItems: 'center', minWidth: 56 },
+  // 只做外边距定位；头像描边由 Avatar 的 ring 自己画，避免 border 内缩裁掉图片
+  petCircle: { marginBottom: 5 },
+  petCircleAdd: {
     width: 52,
     height: 52,
     borderRadius: 26,
-    backgroundColor: colors.brandSoft,
+    marginBottom: 5,
+    backgroundColor: colors.bg,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 5,
-    borderWidth: 2,
-    borderColor: 'transparent',
+    borderStyle: 'dashed',
+    borderColor: colors.line,
+    borderWidth: 1.5,
   },
-  petCircleOn: { borderColor: colors.brand },
-  petCircleAdd: { backgroundColor: colors.bg },
-  petAva: { fontSize: 26 },
+  petUnderline: {
+    width: 16,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: colors.brand,
+    marginTop: 3,
+  },
   petItemName: { fontSize: 12, color: colors.ink2 },
   petItemNameOn: { color: colors.brandDeep, fontWeight: '700' },
   petItemAdd: { fontSize: 12, color: colors.ink3 },
 
-  listCard: { paddingVertical: 4, paddingHorizontal: 14 },
+  listCard: { paddingVertical: 2, paddingHorizontal: 14 },
   listCardFlat: {
     backgroundColor: colors.bg,
     borderRadius: radius.md,
     paddingHorizontal: 14,
   },
-  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 13 },
+  listRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
+  listRowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
   listRowBorder: { borderBottomWidth: 1, borderBottomColor: colors.line },
   listIc: {
     width: 34,
@@ -525,7 +922,14 @@ const styles = StyleSheet.create({
   faqQ: { fontSize: 13, fontWeight: '700', color: colors.ink },
   faqA: { fontSize: 12, color: colors.ink2, marginTop: 4, lineHeight: 18 },
   contactRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
-  contactEm: { fontSize: 18 },
+  contactIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   contactText: { fontSize: 13, color: colors.ink2 },
 
   aboutWrap: { alignItems: 'center', paddingVertical: 8 },
@@ -538,10 +942,12 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: 12,
   },
-  aboutLogoEm: { fontSize: 40 },
   aboutName: { fontSize: 20, fontWeight: '800', color: colors.ink },
   aboutVer: { fontSize: 12, color: colors.ink3, marginTop: 2 },
+  soonBadge: { alignSelf: 'flex-start', backgroundColor: '#FFF1EA', borderRadius: 8, paddingHorizontal: 10, paddingVertical: 4, marginTop: 12 },
+  soonText: { fontSize: 12, fontWeight: '700', color: '#E8622A' },
   aboutDesc: { fontSize: 13, color: colors.ink2, marginTop: 12, lineHeight: 20, textAlign: 'center' },
+  pushHint: { fontSize: 12, color: colors.ink3, marginBottom: 12, lineHeight: 18 },
 
   mgRow: {
     flexDirection: 'row',
@@ -560,7 +966,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  mgAvaEm: { fontSize: 24 },
   mgName: { fontSize: 14, fontWeight: '700', color: colors.ink },
   mgMeta: { fontSize: 11, color: colors.ink3, marginTop: 2 },
   mgBtn: { paddingHorizontal: 6, paddingVertical: 3 },

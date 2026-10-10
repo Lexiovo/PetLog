@@ -1,6 +1,8 @@
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { ZCOOLKuaiLe_400Regular } from '@expo-google-fonts/zcool-kuaile';
 import { NavigationContainer } from '@react-navigation/native';
 import {
   BottomTabBarProps,
@@ -13,6 +15,7 @@ import {
 
 import { PetProvider } from './src/context/PetContext';
 import { AuthProvider } from './src/context/AuthContext';
+import { AuthGate } from './src/components/AuthGate';
 import { ToastProvider } from './src/components/Toast';
 import { colors } from './src/theme';
 import { Icon, IconName } from './src/components/Icon';
@@ -26,7 +29,7 @@ type TabDef = { name: string; label: string; icon: IconName };
 const TABS: TabDef[] = [
   { name: 'Care', label: '看护', icon: 'home' },
   { name: 'Vlog', label: 'Vlog', icon: 'film' },
-  { name: 'Record', label: '档案', icon: 'clipboard' },
+  { name: 'Record', label: '档案', icon: 'fileText' },
   { name: 'Me', label: '我的', icon: 'user' },
 ];
 
@@ -54,7 +57,7 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
             <Icon
               name={def.icon}
               size={22}
-              color={focused ? colors.brandDeep : colors.ink3}
+              color={focused ? colors.brand : colors.ink3}
               strokeWidth={focused ? 2.4 : 2}
             />
             <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>{def.label}</Text>
@@ -66,11 +69,16 @@ function TabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 export default function App() {
+  /** 手写涂鸦体（站酷快乐体）必须先落地，否则便签文案会闪一下系统黑体。 */
+  const [fontsLoaded, fontError] = useFonts({ ZCOOLKuaiLe: ZCOOLKuaiLe_400Regular });
+  if (!fontsLoaded && !fontError) return null;
+
   return (
     <SafeAreaProvider>
       <AuthProvider>
+        <ToastProvider>
+        <AuthGate>
         <PetProvider>
-          <ToastProvider>
             <NavigationContainer>
               <StatusBar style="dark" />
               <Tab.Navigator
@@ -83,8 +91,9 @@ export default function App() {
                 <Tab.Screen name="Me" component={MeScreen} />
               </Tab.Navigator>
             </NavigationContainer>
-          </ToastProvider>
         </PetProvider>
+        </AuthGate>
+        </ToastProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );
@@ -93,13 +102,19 @@ export default function App() {
 const styles = StyleSheet.create({
   tabbar: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,.98)',
+    backgroundColor: 'rgba(251,249,245,.9)',
     borderTopWidth: 1,
     borderTopColor: colors.line,
     paddingTop: 8,
     paddingHorizontal: 6,
   },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', gap: 4, paddingVertical: 6 },
+  tab: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 4,
+    paddingVertical: 6,
+  },
   tabLabel: { fontSize: 10, fontWeight: '600', color: colors.ink3 },
-  tabLabelActive: { color: colors.brandDeep },
+  tabLabelActive: { color: colors.brand, fontWeight: '800' },
 });

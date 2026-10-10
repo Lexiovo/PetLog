@@ -39,6 +39,7 @@ async def should_ac_be_on(
                     },
                 ],
                 "temperature": 0.2,
+                "max_tokens": 1000,  # 推理模型需给推理留空间
                 "response_format": {"type": "json_object"},
             },
         )

@@ -3,7 +3,8 @@
  * 双模式：
  * - 配置了 EXPO_PUBLIC_API_BASE_URL → 走真实后端（backend/，字段 camelCase 同构）
  * - 未配置 → 走本地 mock（内存态 + AsyncStorage），演示不依赖后端
- * 仅「健康档案 + 看护 + 宠物」接入后端；Vlog 等仍为 mock（后端不在本期范围）。
+ * 已接后端：健康档案 / 看护 / 宠物 / 设备 / AI 工具箱 / 消息推送（App 内 + 飞书）。
+ * Vlog 生成走后端，Vlog 列表仍为本地 mock。
  */
 import { API_BASE_URL, http, httpJson, isRemote } from '../api/client';
 import {
@@ -21,6 +22,7 @@ import { generateHealthInsight, HealthInsightInput } from '../services/ai';
 import {
   Alert,
   AuthSession,
+  BehaviorAnalysis,
   CameraFeed,
   Device,
   Environment,
@@ -32,14 +34,19 @@ import {
   NotificationItem,
   Pet,
   PetStatus,
+  PushSettings,
+  AiAlertExplanation,
+  AiConsultResult,
+  AiVisionResult,
+  AiWeeklyReport,
   RegisterInput,
   ResetPasswordInput,
   SendCodeInput,
   SettingGroup,
-  SootheOption,
   TimelineEvent,
   UserProfile,
   Vlog,
+  VlogClip,
   WeightEntry,
 } from './types';
 
@@ -100,7 +107,7 @@ function withComputedDetails(profile: HealthProfile): HealthProfile {
     const latest = recs.map((r) => r.date).sort()[recs.length - 1];
     return { ...m, detail: `${recs.length} 条 · 最近 ${latest}` };
   });
-  return { ...profile, modules };
+  return { ...profile, history: profile.history ?? [], modules };
 }
 
 /** 从内存态组装 AI 分析入参快照（纯数据，服务层不反向依赖 api/store）。 */
@@ -146,7 +153,7 @@ export const api = {
   /** 当前账号绑定的设备列表。 */
   getDevices: async (): Promise<Device[]> => {
     if (isRemote()) return http<Device[]>('/api/devices');
-    return [];
+    return read<Device[]>(() => store.state.devices ?? []);
   },
 
   getStatus: async (petId: string): Promise<PetStatus> => {
@@ -166,25 +173,30 @@ export const api = {
 
   getEnvironment: async (): Promise<Environment> => {
     if (isRemote()) return http<Environment>('/api/environment');
-    return read<Environment>(() => ({ ...db.environment, acOn: store.state.acOn }));
-  },
-
-  /** 安抚选项：active 取当前宠物的持久化选择。 */
-  getSootheOptions: async (petId: string): Promise<SootheOption[]> => {
-    if (isRemote()) {
-      return http<SootheOption[]>(`/api/soothe-options?petId=${encodeURIComponent(petId)}`);
-    }
-    return read<SootheOption[]>(() => {
-      const activeId = store.state.activeSootheByPet[petId] ?? null;
-      return db.sootheOptions.map((o) => ({ ...o, active: o.id === activeId }));
-    });
+    // 本地模式：未绑设备时无真实读数，不写死温湿度/空气质量
+    return read<Environment>(() => ({
+      ...db.environment,
+      acOn: store.state.acOn,
+    }));
   },
 
   getFeaturedVlog: () => read<Vlog | null>(() => store.state.featuredVlog),
 
   getVlogHistory: () => read<Vlog[]>(() => store.state.vlogHistory),
 
-  getNotifications: () => read<NotificationItem[]>(() => store.state.notifications),
+  getNotifications: async (): Promise<NotificationItem[]> => {
+    if (isRemote()) return http<NotificationItem[]>('/api/notifications');
+    return read<NotificationItem[]>(() => store.state.notifications);
+  },
+
+  /** 打开通知中心时调用：标记全部已读。 */
+  markAllNotificationsRead: async (): Promise<void> => {
+    if (isRemote()) {
+      await httpJson('/api/notifications/read-all', 'PATCH');
+      return;
+    }
+    // 本地模式：没有持久 read 字段，打开即视为已读（无操作）
+  },
 
   getHealthProfile: async (petId: string): Promise<HealthProfile> => {
     if (isRemote()) return http<HealthProfile>(`/api/pets/${petId}/health-profile`);
@@ -216,6 +228,49 @@ export const api = {
     return p.user;
   },
 
+  /** 更新当前账号资料（目前只用到头像：可传图片 URI 或图标名）。 */
+  async updateUser(patch: { name?: string; avatar?: string }): Promise<UserProfile> {
+    if (isRemote()) {
+      const u = await httpJson<UserProfile>('/api/auth/me', 'PATCH', patch);
+      const p = await authState();
+      await saveAuth({ ...p, user: u });
+      return u;
+    }
+    const p = await authState();
+    if (!p.token || !p.user) throw new Error('请先登录');
+    const nextUser: UserProfile = {
+      id: p.user.id,
+      email: p.user.email,
+      name: patch.name ?? p.user.name,
+      avatar: patch.avatar ?? p.user.avatar,
+    };
+    // mock 账号表同步一份，重新登录后头像仍在
+    const accounts = p.accounts.map((a) =>
+      a.id === nextUser.id ? { ...a, name: nextUser.name, avatar: nextUser.avatar } : a,
+    );
+    await saveAuth({ token: p.token, user: nextUser, accounts });
+    return nextUser;
+  },
+
+  // ---------------------------------------------------------------- App 消息推送偏好
+  /** 提交反馈（remote 落库 feedbacks 表；mock 本地模拟）。 */
+  async submitFeedback(content: string): Promise<{ ok: true; id: string }> {
+    if (isRemote()) return httpJson('/api/feedback', 'POST', { content });
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true, id: 'mock' };
+  },
+
+  async getPushSettings(): Promise<PushSettings> {
+    if (isRemote()) return http<PushSettings>('/api/settings/push');
+    return read<PushSettings>(() => store.state.push ?? db.pushSettings);
+  },
+
+  async updatePushSettings(patch: Partial<PushSettings>): Promise<PushSettings> {
+    if (isRemote()) return httpJson<PushSettings>('/api/settings/push', 'PATCH', patch);
+    await store.ready;
+    return store.setPush(patch);
+  },
+
   async register(input: RegisterInput): Promise<AuthSession> {
     const email = input.email.trim().toLowerCase();
     const name = input.name?.trim() || email.split('@')[0];
@@ -231,7 +286,7 @@ export const api = {
     }
     const p = await authState();
     if (p.accounts.some((a) => a.email === email)) throw new Error('该邮箱已注册');
-    const account: MockAccount = { id: uid('usr'), email, password: input.password, name, avatar: '🐾' };
+    const account: MockAccount = { id: uid('usr'), email, password: input.password, name, avatar: 'user' };
     const s: AuthSession = {
       token: uid('mock'),
       user: { id: account.id, email, name, avatar: account.avatar },
@@ -285,6 +340,91 @@ export const api = {
     return persistSession({ token: uid('mock'), user: { id: a.id, email: a.email, name: a.name, avatar: a.avatar } });
   },
 
+  // ---------------------------------------------------------------- AI 工具箱（问诊/识别/周报/告警解读）
+  /** AI 问诊：症状 → 初步判断 + 居家护理建议。 */
+  async aiConsult(
+    petId: string,
+    input: { symptoms: string; duration?: string },
+  ): Promise<AiConsultResult> {
+    if (isRemote()) {
+      return httpJson(`/api/pets/${petId}/ai/consult`, 'POST', {
+        symptoms: input.symptoms,
+        duration: input.duration ?? '',
+      });
+    }
+    // mock：本地规则化回复（演示不依赖后端）
+    await new Promise((r) => setTimeout(r, 600));
+    return {
+      summary: '疑似肠胃不适或应激，建议先观察精神与食欲变化',
+      urgency: 'medium',
+      seeVet: false,
+      homeCare: ['提供清淡易消化饮食', '保证充足饮水', '安静休息环境，避免打扰', '记录症状变化'],
+      warning: '以上为 AI 初步分析，不能替代执业兽医诊断',
+    };
+  },
+
+  /** AI 视觉识别：上传一张图，由模型判别便便/食物/体况再评估。 */
+  async aiVision(petId: string, input: { imageUrl: string }): Promise<AiVisionResult> {
+    if (isRemote()) {
+      return httpJson(`/api/pets/${petId}/ai/vision`, 'POST', input);
+    }
+    await new Promise((r) => setTimeout(r, 800));
+    // mock 没有真实视觉模型，判不了图里是什么；固定给体况读数，类别判别在 remote（MiMo）里做。
+    return {
+      mode: 'body',
+      verdict: '体况评分适中，身材匀称',
+      score: null,
+      advice: '保持当前喂养节奏',
+      detail: '本地演示数据（真实判别请连后端）',
+    };
+  },
+
+  /** AI 健康周报：本周数据 → 可分享文案。生成后落入分析历史（与后端对齐）。 */
+  async aiWeeklyReport(petId: string): Promise<AiWeeklyReport> {
+    if (isRemote()) return httpJson(`/api/pets/${petId}/ai/weekly-report`, 'POST');
+    await new Promise((r) => setTimeout(r, 900));
+    const report: AiWeeklyReport = {
+      title: '本周健康周报',
+      body: '本周整体状态良好，体重平稳，建议继续保持规律作息与均衡饮食。',
+      highlights: ['体重保持稳定', '饮食记录完整', '暂无异常告警'],
+      stars: 4,
+    };
+    await store.ready;
+    store.addAiWeeklyReport(petId, report);
+    return report;
+  },
+
+  /** AI 告警解读：告警 → 原因 / 严重度 / 处理建议。 */
+  async aiExplainAlert(alertId: string): Promise<AiAlertExplanation> {
+    if (isRemote()) return httpJson(`/api/alerts/${alertId}/ai/explain`, 'POST');
+    await new Promise((r) => setTimeout(r, 500));
+    return {
+      cause: '可能因环境变化或需求未满足引起',
+      severity: 'low',
+      action: '持续观察，必要时查看回放片段',
+      isUrgent: false,
+    };
+  },
+
+  /** 登录后修改密码（校验旧密码）；成功后建议重新登录。 */
+  async changePassword(input: { oldPassword: string; newPassword: string }): Promise<{ ok: true }> {
+    if (isRemote()) {
+      return httpJson('/api/auth/change-password', 'POST', {
+        oldPassword: input.oldPassword,
+        newPassword: input.newPassword,
+      });
+    }
+    await new Promise((r) => setTimeout(r, 300));
+    return { ok: true };
+  },
+
+  /** 注销账号：删除账号及全部关联数据（服务端级联）。 */
+  async deleteAccount(): Promise<{ ok: true }> {
+    if (isRemote()) return httpJson('/api/auth/me', 'DELETE');
+    await clearAuth(false);
+    return { ok: true };
+  },
+
   async logout(): Promise<{ ok: true }> {
     if (isRemote()) {
       try {
@@ -327,26 +467,25 @@ export const api = {
   async addDevice(input: {
     provider?: string;
     providerDeviceId: string;
-    deviceType: 'camera' | 'ac_partner' | 'sensor';
+    deviceType: 'camera' | 'ac_partner' | 'sensor' | 'purifier';
     displayName?: string;
   }): Promise<Device> {
     if (isRemote()) return httpJson<Device>('/api/devices', 'POST', input);
-    // mock 回退：返回一个本地占位设备
-    return {
-      id: `dev_${Date.now()}`,
-      provider: input.provider ?? 'rtsp',
+    await store.ready;
+    return store.addDevice({
+      provider: input.provider ?? 'xiaomi',
       providerDeviceId: input.providerDeviceId,
       deviceType: input.deviceType,
       displayName: input.displayName ?? input.deviceType,
-      createdAt: new Date().toISOString(),
-      boundPetCount: 0,
-    };
+    });
   },
   async deleteDevice(id: string): Promise<void> {
     if (isRemote()) {
       await httpJson<{ ok: boolean }>(`/api/devices/${id}`, 'DELETE');
       return;
     }
+    await store.ready;
+    store.deleteDevice(id);
   },
 
   // ---------------------------------------------------------------- Vlog 写（mock only）
@@ -363,12 +502,24 @@ export const api = {
     const v = store.toggleVlogPushed(id);
     if (!v) return undefined;
     const title = '今日 Vlog 已推送';
-    if (v.pushed) {
+    if (isRemote()) {
+      // 真实推送：写 App 内消息中心 + 条件外发飞书（后端受推送偏好/免打扰约束）
+      if (v.pushed) {
+        await httpJson('/api/notifications', 'POST', {
+          title,
+          desc: `「${v.title}」已推送到 App 消息`,
+          tone: 'brand',
+          icon: 'film',
+        });
+      } else {
+        await http(`/api/notifications/by-title?title=${encodeURIComponent(title)}`, { method: 'DELETE' });
+      }
+    } else if (v.pushed) {
       const now = new Date();
       const hh = now.getHours().toString().padStart(2, '0');
       const mm = now.getMinutes().toString().padStart(2, '0');
       store.pushNotification({
-        icon: '🎬',
+        icon: 'film',
         title,
         desc: `「${v.title}」已推送到 App 消息`,
         time: `${hh}:${mm}`,
@@ -447,6 +598,27 @@ export const api = {
     await store.ready;
     store.deleteWeightEntry(petId, date);
   },
+  /** 一键导出健康档案 PDF（Web 直接下载文件；mock/原生端给提示）。 */
+  async exportHealthPdf(petId: string): Promise<void> {
+    if (isRemote() && typeof document !== 'undefined') {
+      const token = (await import('../api/authToken')).getAuthToken();
+      const res = await fetch(`${API_BASE_URL}/api/pets/${petId}/export`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) throw new Error('导出失败，请稍后重试');
+      const blob = await res.blob();
+      const petName = await api.getPet(petId).then((p) => p?.name ?? 'pet');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `PetLog-健康档案-${petName}.pdf`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      return;
+    }
+    // mock / 非 Web 端：演示提示（真实导出需连后端 + 浏览器）
+    await new Promise((r) => setTimeout(r, 400));
+  },
+
   /**
    * 重新生成 AI 健康分析（仅用户显式触发，不随数据变更自动重算）。
    * remote 模式下由后端调 DeepSeek/mock（key 不进前端 bundle）。
@@ -469,9 +641,18 @@ export const api = {
     await store.ready;
     store.dismissAlert(petId, id);
   },
-  /** 切换空调联动开关（持久化）。 */
-  async toggleAc(on: boolean): Promise<{ acOn: boolean }> {
-    if (isRemote()) return httpJson<{ acOn: boolean }>('/api/environment/ac', 'POST', { on });
+  /** 切换空调联动开关（持久化）；可选设定温度（℃）与模式（制冷/制热等）。 */
+  async toggleAc(
+    on: boolean,
+    opts?: { tempC?: number; mode?: 'auto' | 'cool' | 'dry' | 'heat' | 'fan' },
+  ): Promise<{ acOn: boolean }> {
+    if (isRemote()) {
+      return httpJson<{ acOn: boolean }>('/api/environment/ac', 'POST', {
+        on,
+        ...(opts?.tempC != null ? { tempC: opts.tempC } : {}),
+        ...(opts?.mode ? { mode: opts.mode } : {}),
+      });
+    }
     await store.ready;
     store.setAcState(on);
     return { acOn: on };
@@ -481,21 +662,12 @@ export const api = {
     if (isRemote()) return httpJson<{ purifierOn: boolean }>('/api/environment/purifier', 'POST', { on });
     return { purifierOn: on };
   },
-  /** 触发一次安抚动作（持久化当前宠物的选择）。 */
-  async triggerSoothe(petId: string, optionId: string): Promise<{ ok: true; optionId: string }> {
-    if (isRemote()) {
-      return httpJson<{ ok: true; optionId: string }>(`/api/pets/${petId}/soothe`, 'POST', { optionId });
-    }
-    await store.ready;
-    store.setSoothe(petId, optionId);
-    return { ok: true, optionId };
-  },
   /**
    * AI 体感巡检：读室温 → AI/规则判断 → 开关空调。
    * remote 模式下后端走米家云真实控制；mock 模式本地规则模拟。
    */
   async climateAuto(inputTempC?: number): Promise<{
-    tempC: number;
+    tempC: number | null;
     humidity: number | null;
     decision: boolean;
     acOn: boolean;
@@ -508,6 +680,17 @@ export const api = {
     await store.ready;
     const envData = { ...db.environment, acOn: store.state.acOn };
     const tempC = inputTempC ?? envData.tempC;
+    // 本地模式无真实温湿度时无法判断，返回现状
+    if (tempC == null) {
+      return {
+        tempC: null,
+        humidity: envData.humidity,
+        decision: store.state.acOn,
+        acOn: store.state.acOn,
+        control: 'none',
+        detail: '未获取到温湿度读数，无法判断',
+      };
+    }
     const decision = tempC >= 28; // 与后端 rule 同款阈值
     if (decision !== store.state.acOn) store.setAcState(decision);
     return {
@@ -526,6 +709,40 @@ export const api = {
     if (isRemote()) return httpJson<TimelineEvent>(`/api/pets/${petId}/timeline`, 'POST', input);
     await store.ready;
     return store.addTimelineEvent(petId, input);
+  },
+
+  // ---------------------------------------------------------------- AI 行为分析
+  /**
+   * 触发视频行为分析（长视频批处理：视觉快层 + LLM ≤100 次/天打标）。
+   * 后端起后台任务，这里轮询到 done；结果同时落库（timeline/alerts 接口可见）。
+   * 始终调后端真实分析，无 mock。
+   */
+  async analyzeBehavior(petId: string): Promise<BehaviorAnalysis> {
+    const job = await httpJson<{ jobId: string; status: string; error?: string; analysis?: BehaviorAnalysis }>(
+      '/api/vlog/analyze', 'POST', { petId },
+    );
+    if (job.status === 'done' && job.analysis) return job.analysis;
+    if (job.status === 'failed') throw new Error(job.error || '分析失败');
+
+    // 轮询任务状态（长视频分钟级；上限 15 分钟与后端 ANALYSIS_JOB_TIMEOUT 对齐）
+    const deadline = Date.now() + 15 * 60 * 1000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const s = await http<{ status: string; error?: string; analysis?: BehaviorAnalysis }>(
+        `/api/vlog/analysis?petId=${encodeURIComponent(petId)}`,
+      );
+      if (s.status === 'done' && s.analysis) return s.analysis;
+      if (s.status === 'failed') throw new Error(s.error || '分析失败');
+    }
+    throw new Error('分析超时，请稍后在时间线查看结果');
+  },
+
+  /**
+   * 生成每日 Vlog 精彩集锦（读分析快照 + ffmpeg 剪辑，不限次数）。
+   * 未分析时后端 409「请先进行 AI 行为分析」。
+   */
+  async generateVlog(petId: string): Promise<{ vlog: Vlog; clips: VlogClip[]; videoUrl: string }> {
+    return httpJson('/api/vlog/generate', 'POST', { petId });
   },
 };
 

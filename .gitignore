@@ -42,6 +42,7 @@ backend/*.db
 backend/**/__pycache__/
 backend/.pytest_cache/
 backend/.mi.token
+backend/output/
 *.pyc
 
 # typescript
@@ -56,3 +57,4 @@ backend/.mi.token
 /go2rtc_win64/
 /start.bat
 /stop.bat
+deploy.env

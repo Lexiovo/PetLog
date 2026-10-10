@@ -1,62 +1,282 @@
 /**
- * 轻量图标：用 emoji 字形渲染，与全站 emoji 视觉语言一致，无需 SVG 依赖。
- * 仅 Sheet/Toast 等少数组件强依赖它（关闭 x、Toast 前缀图标）；
- * 屏幕内多数图标仍直接用 emoji 文本。size→字号，color→文字色，strokeWidth 忽略。
+ * 细描边图标：react-native-svg 画的 24×24 线性图标，对齐参考图的「细线 + 圆头」气质。
+ * 同名 API 兼容旧调用（name / size / color / strokeWidth）。
+ * 历史数据里的 emoji 字形经 LEGACY_EMOJI 映射到线性图标；未收录的名字回退成中性占位图标，
+ * 保证界面上不再出现任何 emoji。
  */
 import React from 'react';
-import { StyleProp, Text, TextStyle } from 'react-native';
+import { StyleProp, Text, TextStyle, View } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 
-const GLYPHS = {
-  x: '✕',
-  check: '✓',
-  plus: '＋',
-  trash: '🗑️',
-  edit: '✏️',
-  sparkles: '✨',
-  camera: '📸',
-  mic: '🎙️',
-  bell: '🔔',
-  play: '▶',
-  calendar: '📅',
-  weight: '⚖️',
-  share: '📤',
-  image: '🖼️',
-  paw: '🐾',
-  // 导航 / 页头等具名图标（仍以 emoji 呈现，与全站视觉一致）
-  home: '🏠',
-  film: '🎬',
-  clipboard: '📋',
-  user: '👤',
-  settings: '⚙️',
-  upload: '⬆️',
-  'chevron-right': '›',
-  mail: '✉️',
-  lock: '🔒',
-} as const;
+/** 每个图标 = 若干条 24×24 视窗里的路径；圆点用 round 线帽的短线段表示。 */
+const PATHS: Record<string, string[]> = {
+  // —— 通用 ——
+  x: ['M18 6 6 18', 'M6 6l12 12'],
+  check: ['M20 6 9 17l-5-5'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  minus: ['M5 12h14'],
+  'chevron-right': ['m9 18 6-6-6-6'],
+  'chevron-left': ['m15 18-6-6 6-6'],
+  'chevron-down': ['m6 9 6 6 6-6'],
+  'chevron-up': ['m18 15-6-6-6 6'],
+  'arrow-right': ['M5 12h14', 'm13 6 6 6-6 6'],
+  more: ['M6 12h.01', 'M12 12h.01', 'M18 12h.01'],
+  star: ['m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z'],
+  alert: ['M10.3 4.2 2.4 18.2a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 4.2a2 2 0 0 0-3.4 0z', 'M12 9.5v4', 'M12 17h.01'],
+  search: ['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'm21 21-4.3-4.3'],
+  bulb: ['M9.2 18h5.6', 'M10.2 21h3.6', 'M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z'],
+  folder: ['M4 7.5A1.8 1.8 0 0 1 5.8 5.7h3l2 2.6h7.4A1.8 1.8 0 0 1 20 10.1v7.1a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 17.2z'],
+  scissors: [
+    'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    'M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+    'M20 4 8.1 15.9',
+    'M14.5 14.5 20 20',
+    'M8.1 8.1 12 12',
+  ],
+  music: ['M9 17.5V6.2l10-2v11.3', 'M9 20a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z', 'M16.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z'],
 
-export type IconName = keyof typeof GLYPHS;
+  // —— 导航 ——
+  home: ['M3 10.5 12 3l9 7.5V20a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 20z', 'M9.5 21.5V13h5v8.5'],
+  film: [
+    'M4.5 3.5h15A1.5 1.5 0 0 1 21 5v14a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19V5a1.5 1.5 0 0 1 1.5-1.5z',
+    'M8 3.5v17M16 3.5v17M3 9h5M3 15h5M16 9h5M16 15h5',
+  ],
+  playCircle: ['M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19z', 'M10 8.2 16 12l-6 3.8z'],
+  fileText: [
+    'M14 2.5H7A1.8 1.8 0 0 0 5.2 4.3v15.4A1.8 1.8 0 0 0 7 21.5h10a1.8 1.8 0 0 0 1.8-1.8V7.3z',
+    'M14 2.5v5h5',
+    'M8.5 12.5h7M8.5 16.5h7M8.5 8.5h2',
+  ],
+  user: ['M19.5 21v-1.8a4 4 0 0 0-4-4h-7a4 4 0 0 0-4 4V21', 'M12 11.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8z'],
+  users: [
+    'M16.5 21v-1.8a4 4 0 0 0-4-4h-6a4 4 0 0 0-4 4V21',
+    'M9.5 11.2a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+    'M21.5 21v-1.8a4 4 0 0 0-3-3.8',
+    'M16 3.4a4 4 0 0 1 0 7.7',
+  ],
+  logOut: ['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'm16 17 5-5-5-5', 'M21 12H9'],
+
+  // —— 看护 / 设备 ——
+  bell: ['M6 9a6 6 0 0 1 12 0c0 6.5 2.5 8.5 2.5 8.5h-17S6 15.5 6 9z', 'M10.2 21a2 2 0 0 0 3.6 0'],
+  camera: [
+    'M14.8 4.5h-5.6L7.4 7.5H4.5A1.8 1.8 0 0 0 2.7 9.3v8.4A1.8 1.8 0 0 0 4.5 19.5h15a1.8 1.8 0 0 0 1.8-1.8V9.3a1.8 1.8 0 0 0-1.8-1.8h-2.9z',
+    'M12 16.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z',
+  ],
+  mic: [
+    'M12 2.8a3.2 3.2 0 0 0-3.2 3.2v6.2a3.2 3.2 0 0 0 6.4 0V6A3.2 3.2 0 0 0 12 2.8z',
+    'M18.5 11v1a6.5 6.5 0 0 1-13 0v-1',
+    'M12 18.5v3M8.5 21.5h7',
+  ],
+  volume: ['M11 5 6.5 9H3v6h3.5L11 19z', 'M15.2 8.6a5 5 0 0 1 0 6.8', 'M18.2 5.6a9 9 0 0 1 0 12.8'],
+  maximize: [
+    'M8.5 3.5H5.2A1.7 1.7 0 0 0 3.5 5.2v3.3',
+    'M20.5 8.5V5.2a1.7 1.7 0 0 0-1.7-1.7h-3.3',
+    'M3.5 15.5v3.3a1.7 1.7 0 0 0 1.7 1.7h3.3',
+    'M15.5 20.5h3.3a1.7 1.7 0 0 0 1.7-1.7v-3.3',
+  ],
+  play: ['M7.5 4.2 19 12 7.5 19.8z'],
+  calendar: [
+    'M8 2.8v3.4M16 2.8v3.4',
+    'M4.2 5.5h15.6A1.7 1.7 0 0 1 21.5 7.2v12.6a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7V7.2a1.7 1.7 0 0 1 1.7-1.7z',
+    'M2.8 10.5h18.4',
+  ],
+  settings: [
+    'M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z',
+    'M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3',
+  ],
+  cpu: [
+    'M8 8h8a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z',
+    'M9 2.5v2M15 2.5v2M9 19.5v2M15 19.5v2M2.5 9h2M2.5 15h2M19.5 9h2M19.5 15h2',
+    'M10 12h4',
+  ],
+  wifi: ['M2.5 9.5a14 14 0 0 1 19 0', 'M5.8 13a9.5 9.5 0 0 1 12.4 0', 'M9.1 16.4a5 5 0 0 1 5.8 0', 'M12 20h.01'],
+
+  // —— 健康 / 行为 ——
+  heart: ['M20.6 5.1a5 5 0 0 0-7.1 0L12 6.6l-1.5-1.5a5 5 0 0 0-7.1 7.1l1.5 1.5L12 20.8l7.1-7.1 1.5-1.5a5 5 0 0 0 0-7.1z'],
+  droplet: ['M12 21.2a6.8 6.8 0 0 0 6.8-6.8c0-2.2-1.2-4.2-3.2-6C13.8 6.6 12.6 4.6 12 2.8c-.6 1.8-1.8 3.8-3.6 5.6-2 1.8-3.2 3.8-3.2 6a6.8 6.8 0 0 0 6.8 6.8z'],
+  thermometer: ['M13.8 4.2V14a4 4 0 1 1-3.6 0V4.2a1.8 1.8 0 0 1 3.6 0z'],
+  wind: ['M12.8 19.2A2 2 0 1 0 14 15.5H2.8', 'M17.2 8A2.5 2.5 0 1 1 19 11.8H2.8', 'M9.6 4.2A2 2 0 1 1 11 8H2.8'],
+  moon: ['M20.5 14.2A8.8 8.8 0 0 1 9.8 3.5 8.8 8.8 0 1 0 20.5 14.2z'],
+  sun: [
+    'M12 16.2a4.2 4.2 0 1 0 0-8.4 4.2 4.2 0 0 0 0 8.4z',
+    'M12 2.5v2.2M12 19.3v2.2M21.5 12h-2.2M4.7 12H2.5M18.7 5.3l-1.6 1.6M6.9 17.1l-1.6 1.6M18.7 18.7l-1.6-1.6M6.9 6.9 5.3 5.3',
+  ],
+  sparkles: [
+    'M12 2.8 13.9 8.6a2 2 0 0 0 1.3 1.3L21 11.8l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 20.8l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 11.8l5.8-1.9a2 2 0 0 0 1.3-1.3z',
+    'M19 2.8v3.4M20.7 4.5h-3.4',
+  ],
+  paw: [
+    'M8.2 8.6a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z',
+    'M15.8 8.6a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z',
+    'M5.2 14.4a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z',
+    'M18.8 14.4a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4z',
+    'M12 21c-3 0-5.4-1.8-5.4-4 0-1.9 1.8-3.3 3.5-4.3 1-.6 2.8-.6 3.8 0 1.7 1 3.5 2.4 3.5 4.3 0 2.2-2.4 4-5.4 4z',
+  ],
+  bowl: ['M3.5 11.5h17', 'M5 11.5c0 4 3.1 7 7 7s7-3 7-7', 'M8.2 8.4c1.1-2.2 2.5-3.4 3.8-3.4s2.7 1.2 3.8 3.4'],
+  moonStar: ['M20 13.5A7.5 7.5 0 0 1 10.5 4 7.5 7.5 0 1 0 20 13.5z', 'M17.5 3.5v2.8M19 4.9h-2.8'],
+  activity: ['M22 12h-4l-3 8-4-16-3 8H2'],
+  trendingUp: ['m22 7-8.5 8.5-5-5L2 17', 'M16 7h6v6'],
+  scale: [
+    'M12 3v18',
+    'M3 7h2c2.2 0 4.8-1 6.5-2.2C13.2 6 15.8 7 18 7h3',
+    'm5 7-2 7a3 3 0 0 0 6 0z',
+    'm17 7-2 7a3 3 0 0 0 6 0z',
+  ],
+  stethoscope: [
+    'M4.8 2.5H4a1.5 1.5 0 0 0-1.5 1.5v4.5a5.5 5.5 0 0 0 11 0V4A1.5 1.5 0 0 0 12 2.5h-.8',
+    'M8 14v1.5a5.5 5.5 0 0 0 11 0v-3',
+    'M19 12.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  ],
+  syringe: [
+    'm18 2.5 3.5 3.5',
+    'm16.5 5.5 2-2',
+    'M17.5 8.5 8.2 17.8a2.2 2.2 0 0 1-3.1 0l-.7-.7a2.2 2.2 0 0 1 0-3.1L13.7 4.7',
+    'm9 11 4 4',
+    'm5.5 18.5-3 3',
+  ],
+  bug: [
+    'M9 7.2V6a3 3 0 1 1 6 0v1.2',
+    'M12 20.5a6.5 6.5 0 0 0 6.5-6.5v-2.8a4 4 0 0 0-4-4h-5a4 4 0 0 0-4 4v2.8a6.5 6.5 0 0 0 6.5 6.5z',
+    'M12 11.2v9.3',
+    'M2.5 8.5c0 2 1.5 3.7 3.4 4.2',
+    'M21.5 8.5c0 2-1.5 3.7-3.4 4.2',
+    'M2.5 14.5h3.8M17.7 14.5h3.8',
+    'm7 3 1.6 1.8M17 3l-1.6 1.8',
+  ],
+  pill: [
+    'M10.5 20.5a4.5 4.5 0 0 1-6.4-6.4l7-7a4.5 4.5 0 0 1 6.4 6.4z',
+    'm6.5 10.5 7 7',
+    'M14 20.5a4.5 4.5 0 0 0 6.4-6.4',
+  ],
+  shield: ['M12 21.5s7.5-3.6 7.5-9.2V5.6L12 2.5 4.5 5.6v6.7c0 5.6 7.5 9.2 7.5 9.2z', 'm9 11.8 2 2 4-4'],
+  utensils: ['M5 2.5v7a2.5 2.5 0 0 0 5 0v-7', 'M7.5 2.5v19', 'M17.5 2.5c-1.7 1.2-2.5 3.2-2.5 5.5 0 1.8.8 3 2.5 3.2v10.3'],
+
+  // —— 内容 / 操作 ——
+  image: [
+    'M4.5 3.5h15A1.5 1.5 0 0 1 21 5v14a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19V5a1.5 1.5 0 0 1 1.5-1.5z',
+    'M8.2 11a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z',
+    'm3.5 17.5 5-5 4.5 4.5 3-3 5 5',
+  ],
+  edit: ['M11 4.5H4.8A1.8 1.8 0 0 0 3 6.3v12.9A1.8 1.8 0 0 0 4.8 21h12.9a1.8 1.8 0 0 0 1.8-1.8V13', 'M18.4 2.6a2 2 0 0 1 2.9 2.9L11.8 15l-4 1 1-4z'],
+  trash: ['M3.5 6.5h17', 'M18.5 6.5v13.2a1.8 1.8 0 0 1-1.8 1.8H7.3a1.8 1.8 0 0 1-1.8-1.8V6.5', 'M8.5 6.5V4.8A1.8 1.8 0 0 1 10.3 3h3.4a1.8 1.8 0 0 1 1.8 1.8v1.7'],
+  share: ['M4.5 12.5v7.2a1.8 1.8 0 0 0 1.8 1.8h11.4a1.8 1.8 0 0 0 1.8-1.8v-7.2', 'M16 6.5 12 2.5 8 6.5', 'M12 2.5v13'],
+  upload: ['M21 15.5v4.2a1.8 1.8 0 0 1-1.8 1.8H4.8A1.8 1.8 0 0 1 3 19.7v-4.2', 'M17 8l-5-5-5 5', 'M12 3v12.5'],
+  mail: ['M4.5 4.5h15A1.5 1.5 0 0 1 21 6v12a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V6a1.5 1.5 0 0 1 1.5-1.5z', 'm3.5 6.5 8.5 6 8.5-6'],
+  lock: ['M5.5 10.5h13A1.5 1.5 0 0 1 20 12v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 20v-8a1.5 1.5 0 0 1 1.5-1.5z', 'M7.8 10.5V7a4.2 4.2 0 0 1 8.4 0v3.5'],
+  help: ['M12 21.2a9.2 9.2 0 1 0 0-18.4 9.2 9.2 0 0 0 0 18.4z', 'M9.2 9.2a2.9 2.9 0 0 1 5.6 1c0 2-2.8 2.6-2.8 4', 'M12 17h.01'],
+  info: ['M12 21.2a9.2 9.2 0 1 0 0-18.4 9.2 9.2 0 0 0 0 18.4z', 'M12 16.5v-5', 'M12 8h.01'],
+  message: ['M20.5 12.8a7.5 7.5 0 0 1-8 7.5 8.6 8.6 0 0 1-2.8-.5L4 21.2l1.5-4.2A7.4 7.4 0 0 1 4.2 12.8 7.5 7.5 0 0 1 12 5.3a7.5 7.5 0 0 1 8.5 7.5z'],
+  moonSleep: ['M20 13.2A7.4 7.4 0 0 1 10.8 4 7.4 7.4 0 1 0 20 13.2z', 'M16.5 2.2h3.2l-3.2 3.2h3.2'],
+  clock: ['M12 21.2a9.2 9.2 0 1 0 0-18.4 9.2 9.2 0 0 0 0 18.4z', 'M12 7.2V12l3.2 2'],
+  export: ['M4.5 14.5v5.2A1.8 1.8 0 0 0 6.3 21.5h11.4a1.8 1.8 0 0 0 1.8-1.8v-5.2', 'M12 3v12', 'm8 7 4-4 4 4'],
+};
+
+export type IconName = keyof typeof PATHS | (string & {});
+
+/** 历史数据（后端 seed / 本地缓存）里的 emoji 字形 → 线性图标名。 */
+const LEGACY_EMOJI: Record<string, string> = {
+  '🐱': 'paw', '🐶': 'paw', '🐾': 'paw', '🐰': 'paw', '🐹': 'paw', '🐦': 'paw',
+  '👤': 'user', '🤖': 'cpu', '💬': 'message', '🩺': 'stethoscope',
+  '😴': 'moonSleep', '🧶': 'activity', '🎾': 'activity', '⚽': 'activity',
+  '🍽️': 'utensils', '🍽': 'utensils', '🥣': 'bowl', '🍚': 'bowl',
+  '💧': 'droplet', '🚽': 'bowl', '💩': 'droplet', '🚿': 'droplet', '🧴': 'droplet', '🛁': 'droplet',
+  '⚠️': 'alert', '⚠': 'alert', '🚨': 'alert', '❗': 'alert', '⚡': 'alert',
+  '🎬': 'film', '📹': 'film', '🎞️': 'film',
+  '💉': 'syringe', '💊': 'pill', '🩹': 'shield', '🏥': 'heart', '🫀': 'heart', '🦷': 'heart',
+  '🎵': 'music', '🎶': 'music', '🗣️': 'mic', '🎤': 'mic',
+  '⚖️': 'scale', '📏': 'scale', '🌡️': 'thermometer', '🐛': 'bug',
+  '🩻': 'stethoscope', '📤': 'export', '📥': 'export',
+  '📷': 'camera', '📸': 'camera', '🎥': 'camera',
+  '❄️': 'cpu', '🔥': 'cpu', '🌀': 'cpu', '🍃': 'cpu',
+  '🏠': 'home', '🔔': 'bell', '⏰': 'clock', '⚙️': 'settings', '🔧': 'settings',
+  '📁': 'folder', '📂': 'folder', '✂️': 'scissors', '🎓': 'stethoscope',
+  '⭐': 'star', '✨': 'sparkles', '🌟': 'star',
+  '📋': 'fileText', '📊': 'trendingUp', '📈': 'trendingUp', '📉': 'trendingUp',
+  '🔍': 'search', '💡': 'bulb', '🟢': 'alert', '🟡': 'alert', '🔴': 'alert',
+  '☀️': 'sun', '🌙': 'moon', '🌧️': 'droplet',
+};
+
+/** 疑似 emoji 字形（不渲染成文本，避免界面上出现 emoji）。 */
+function looksLikeEmoji(s: string): boolean {
+  const cp = s.codePointAt(0) ?? 0;
+  return (
+    (cp >= 0x1f000 && cp <= 0x1faff) || // 表情区
+    (cp >= 0x2600 && cp <= 0x27bf) ||   // 杂项符号 + 装饰符号
+    (cp >= 0x2b00 && cp <= 0x2bff) ||   // 杂项符号与箭头
+    cp === 0xfe0f                       // 变体选择符
+  );
+}
 
 export function Icon({
   name,
-  size = 18,
-  color,
-  strokeWidth: _strokeWidth,
+  size = 22,
+  color = '#2D2822',
+  strokeWidth = 1.8,
   style,
 }: {
-  // 具名图标走 GLYPHS；其余字符串(多为 emoji 字形)原样渲染。
-  name: IconName | (string & {});
+  name: IconName;
   size?: number;
   color?: string;
-  strokeWidth?: number; // 兼容旧调用，emoji 版本忽略
+  strokeWidth?: number;
   style?: StyleProp<TextStyle>;
 }) {
-  const glyph = (GLYPHS as Record<string, string>)[name] ?? name;
+  const key = LEGACY_EMOJI[name] ?? name;
+  const paths = (PATHS as Record<string, string[]>)[key];
+
+  // 未收录：非 emoji 字符串按文本画（历史兜底）；emoji 字形一律换成中性占位图标，界面上不出 emoji。
+  if (!paths) {
+    if (looksLikeEmoji(key)) {
+      return (
+        <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style as any]}>
+          <Svg width={size} height={size} viewBox="0 0 24 24">
+            <Path
+              d="M12 21.2a9.2 9.2 0 1 0 0-18.4 9.2 9.2 0 0 0 0 18.4z"
+              stroke={color}
+              strokeWidth={strokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              fill="none"
+            />
+          </Svg>
+        </View>
+      );
+    }
+    return (
+      <Text
+        allowFontScaling={false}
+        style={[{ fontSize: size * 0.92, lineHeight: size * 1.15, color, textAlign: 'center' }, style]}
+      >
+        {key}
+      </Text>
+    );
+  }
+
   return (
-    <Text
-      allowFontScaling={false}
-      style={[{ fontSize: size * 0.92, lineHeight: size * 1.1, color, textAlign: 'center' }, style]}
-    >
-      {glyph}
-    </Text>
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style as any]}>
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        {paths.map((d, i) => (
+          <Path
+            key={i}
+            d={d}
+            stroke={color}
+            strokeWidth={strokeWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
+        ))}
+      </Svg>
+    </View>
+  );
+}
+
+/** 实心三角播放符号（播放按钮里用，比线框更清晰）。 */
+export function PlayGlyph({ size = 18, color = '#FFFFFF', style }: { size?: number; color?: string; style?: StyleProp<TextStyle> }) {
+  return (
+    <View style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style as any]}>
+      <Svg width={size} height={size} viewBox="0 0 24 24">
+        <Path d="M8 5.5 19 12 8 18.5z" fill={color} />
+      </Svg>
+    </View>
   );
 }

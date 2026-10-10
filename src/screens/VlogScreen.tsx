@@ -1,16 +1,20 @@
-import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Image, Modal, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody, TitleHeader } from '../components/Screen';
 import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
+import { Icon, IconName, PlayGlyph } from '../components/Icon';
+import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
+import { generateVlog } from '../services/vlogAnalyzer';
 import { colors, radius, shadow } from '../theme';
-import { Vlog } from '../mock/types';
+import { Vlog, VlogClip } from '../mock/types';
 
 function fmtDur(sec: number): string {
   const m = Math.floor(sec / 60);
@@ -19,18 +23,69 @@ function fmtDur(sec: number): string {
 }
 
 export function VlogScreen() {
-  const { dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh } = usePet();
   const toast = useToast();
 
   const featured = useAsync(() => api.getFeaturedVlog(), [dataVersion]);
   const history = useAsync(() => api.getVlogHistory(), [dataVersion]);
 
-  const [playing, setPlaying] = useState<Vlog | null>(null);
   const [actionOn, setActionOn] = useState<Vlog | null>(null);
   const [renaming, setRenaming] = useState<Vlog | null>(null);
   const [confirmDel, setConfirmDel] = useState<Vlog | null>(null);
   const [busy, setBusy] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
+
+  // AI 精彩集锦生成
+  const [generating, setGenerating] = useState(false);
+  const [generatedVlog, setGeneratedVlog] = useState<Vlog | null>(null);
+  const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
+  const [playing, setPlaying] = useState<Vlog | null>(null);
+
+  // 集锦播放器（生成前为空，生成后加载剪辑好的视频）
+  const player = useVideoPlayer(null, (p) => {
+    p.loop = false;
+    p.muted = false;
+  });
+
+  /**
+   * 生成每日精彩集锦（调后端，读行为分析快照 + ffmpeg 剪辑）
+   * 不限生成次数；未分析时后端 409 → 提示先做 AI 分析
+   */
+  async function onGenerate() {
+    if (generating || !currentPetId) return;
+    setGenerating(true);
+    try {
+      const result = await generateVlog(currentPetId);
+
+      const vlog: Vlog = {
+        id: 'generated',
+        title: `今日精彩集锦 · ${result.clips.length} 个片段`,
+        date: `${new Date().getMonth() + 1}月${new Date().getDate()}日`,
+        durationSec: Math.round(result.totalSec),
+        desc: result.desc,
+        pushed: false,
+        cover: '🎬',
+        featured: true,
+        clips: result.clips,
+      };
+      setGeneratedVlog(vlog);
+      setGeneratedVideoUrl(result.videoUrl);
+
+      // 加载剪辑好的集锦视频并播放
+      player.replace(result.videoUrl);
+      setPlaying(vlog);
+      player.play();
+
+      toast(`🎬 已生成 ${result.clips.length} 个精彩片段`, 'sparkles');
+      refresh();
+    } catch (e: any) {
+      const msg = e?.message ?? '未知错误';
+      // 后端 409：还没有行为分析快照
+      toast(msg.includes('分析') ? msg : `生成失败: ${msg}`);
+    } finally {
+      setGenerating(false);
+    }
+  }
 
   const list = history.data ?? [];
 
@@ -63,36 +118,86 @@ export function VlogScreen() {
 
   return (
     <>
-      <TitleHeader title="每日 Vlog" sub="9月8日 · 星期一" action="📅" onAction={() => setCalendarOpen(true)} />
+      <TitleHeader
+        title="每日 Vlog"
+        sub="9月8日 · 星期一"
+        mark="squiggle"
+        note={'和你在一起，\n就是好日子。'}
+      />
       <ScreenBody>
-        <SectionTitle title="今日精选" priority="P0" code="6.2" />
-        {featured.loading || !featured.data ? (
-          <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />
-        ) : (
-          <TouchableOpacity activeOpacity={0.9} onPress={() => setPlaying(featured.data)}>
-            <View style={styles.hero}>
-              <View style={styles.dur}>
-                <Text style={styles.durText}>{fmtDur(featured.data.durationSec)}</Text>
+        <SectionTitle title="今日精选" doodle />
+        {(() => {
+          const hasGenerated = !!generatedVlog;
+          const heroData = generatedVlog ?? featured.data;
+          if (featured.loading && !heroData) {
+            return <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />;
+          }
+          if (!heroData) return null;
+          return (
+            <TouchableOpacity activeOpacity={0.9} onPress={() => {
+              if (!hasGenerated || !generatedVideoUrl) {
+                toast('请先生成精彩集锦', 'sparkles');
+                return;
+              }
+              player.replace(generatedVideoUrl);
+              setPlaying(heroData);
+              player.play();
+            }}>
+              <View style={styles.hero}>
+                <View style={styles.autoBadge}>
+                  <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
+                  <Text style={styles.autoBadgeText}>{hasGenerated ? 'AI 生成集锦' : '今日自动整理'}</Text>
+                </View>
+                {hasGenerated && (
+                  <View style={styles.dur}>
+                    <Text style={styles.durText}>{fmtDur(heroData.durationSec)}</Text>
+                  </View>
+                )}
+                <View style={styles.play}>
+                  <PlayGlyph size={22} color={colors.brandDeep} />
+                </View>
+                <Text style={styles.heroTitle}>{heroData.title}</Text>
+                {hasGenerated && heroData.desc ? <Text style={styles.heroDesc}>{heroData.desc}</Text> : null}
               </View>
-              <View style={styles.play}>
-                <Text style={styles.playIcon}>▶</Text>
-              </View>
-              <Text style={styles.heroTitle}>{featured.data.title}</Text>
-              {featured.data.desc ? <Text style={styles.heroDesc}>{featured.data.desc}</Text> : null}
+            </TouchableOpacity>
+          );
+        })()}
+
+        {/* AI 生成精彩集锦 */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onGenerate}
+          disabled={generating}
+          style={[styles.genBtn, generating && { opacity: 0.6 }]}
+        >
+          <Text style={styles.genBtnText}>
+            {generating ? '🎬 生成中…' : '🎬 生成精彩集锦'}
+          </Text>
+          <Text style={styles.genBtnSub}>
+            {generating ? 'AI 分析中，请稍候…' : 'AI 筛选精彩片段 · 5-10s/段 × 最多5段'}
+          </Text>
+        </TouchableOpacity>
+
+        {/* 推送状态：真实反映已推送条数（不再写死文案） */}
+        {(() => {
+          const pushedCount = list.filter((v) => v.pushed).length;
+          if (pushedCount === 0) return null;
+          return (
+            <View style={styles.pushNote}>
+              <Icon name="check" size={14} color={colors.brandDeep} strokeWidth={2.4} />
+              <Text style={styles.pushNoteText}>
+                已通过 App 消息推送 · {pushedCount} 条
+              </Text>
             </View>
-          </TouchableOpacity>
-        )}
+          );
+        })()}
 
-        <View style={styles.pushNote}>
-          <Text style={styles.pushNoteText}>✅ 已通过 App 消息推送 · 今日 09:30（1/2 条）</Text>
-        </View>
-
-        <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} />
+        <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} doodle />
         <Card style={{ gap: 14 }}>
           {history.loading && !history.data ? (
             <Skeleton height={56} />
           ) : list.length === 0 ? (
-            <Text style={styles.empty}>还没有往期日记</Text>
+            <EmptyHint text="还没有往期日记" />
           ) : (
             list.map((v) => (
               <VlogRow
@@ -106,35 +211,59 @@ export function VlogScreen() {
         </Card>
       </ScreenBody>
 
-      {/* 播放器 */}
-      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={() => setPlaying(null)}>
-        <Pressable style={styles.playerBackdrop} onPress={() => setPlaying(null)}>
-          <Pressable style={styles.player} onPress={() => {}}>
+      {/* 播放器（集锦视频 + 原生控制条，触控直达视频） */}
+      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={() => { setPlaying(null); player.pause(); }}>
+        <View style={styles.playerBackdrop}>
+          {/* 点击背景关闭（在播放器下层） */}
+          <TouchableOpacity
+            style={styles.backdropClose}
+            activeOpacity={1}
+            onPress={() => { setPlaying(null); player.pause(); }}
+          />
+          {/* 播放器（在上层，触控直达视频控件） */}
+          <View style={[styles.player, { zIndex: 1 }]}>
             <View style={styles.playerStage}>
-              <Text style={styles.playerCover}>{playing?.cover ?? '🎬'}</Text>
-              <View style={styles.playerPlay}>
-                <Text style={styles.playerPlayIcon}>▶</Text>
-              </View>
+              <VideoView
+                style={StyleSheet.absoluteFill}
+                player={player}
+                contentFit="contain"
+                nativeControls
+              />
             </View>
-            <Text style={styles.playerTitle}>{playing?.title}</Text>
+            <Text style={styles.playerTitle}>{playing?.title ?? '精彩集锦'}</Text>
             <Text style={styles.playerMeta}>
-              {playing?.date} · {playing ? fmtDur(playing.durationSec) : ''}
+              {playing ? `${playing.date} · ${fmtDur(playing.durationSec)}` : ''}
             </Text>
-            <PrimaryButton label="关闭" onPress={() => setPlaying(null)} style={{ marginTop: 12 }} />
-          </Pressable>
-        </Pressable>
+            <TouchableOpacity
+              style={styles.closeBtn}
+              activeOpacity={0.7}
+              onPress={() => { setPlaying(null); player.pause(); }}
+            >
+              <Text style={styles.closeBtnText}>关闭</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
 
       {/* 行操作 */}
       <Sheet visible={!!actionOn} onClose={() => setActionOn(null)} title={actionOn?.title ?? ''} scroll={false}>
         <View style={{ gap: 10 }}>
-          <ActionRow label="▶  播放" onPress={() => { const v = actionOn; setActionOn(null); setPlaying(v); }} />
-          <ActionRow label="✏️  重命名" onPress={() => setRenaming(actionOn)} />
           <ActionRow
-            label={actionOn?.pushed ? '↩️  取消推送' : '📤  推送到 App 消息'}
+            icon="play"
+            label="播放"
+            onPress={() => {
+              const v = actionOn;
+              setActionOn(null);
+              setPlaying(v);
+            }}
+          />
+          <ActionRow icon="edit" label="重命名" onPress={() => setRenaming(actionOn)} />
+          <ActionRow
+            icon={actionOn?.pushed ? 'logOut' : 'upload'}
+            label={actionOn?.pushed ? '取消推送' : '推送到 App 消息'}
             onPress={() => actionOn && onTogglePush(actionOn)}
           />
-          <ActionRow label="🗑️  删除" danger onPress={() => setConfirmDel(actionOn)} />
+          <ActionRow icon="trash" label="删除" danger onPress={() => setConfirmDel(actionOn)} />
         </View>
       </Sheet>
 
@@ -168,7 +297,7 @@ function VlogRow({ vlog, onPlay, onMore }: { vlog: Vlog; onPlay: () => void; onM
     <View style={styles.item}>
       <TouchableOpacity style={styles.itemMain} activeOpacity={0.7} onPress={onPlay}>
         <View style={styles.thumb}>
-          <Text style={styles.thumbIcon}>{vlog.cover}</Text>
+          <Icon name={vlog.cover} size={22} color={colors.ink2} strokeWidth={1.8} />
         </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.itemTitle}>{vlog.title}</Text>
@@ -178,15 +307,31 @@ function VlogRow({ vlog, onPlay, onMore }: { vlog: Vlog; onPlay: () => void; onM
         </View>
       </TouchableOpacity>
       <TouchableOpacity style={styles.moreBtn} activeOpacity={0.6} onPress={onMore} hitSlop={8}>
-        <Text style={styles.moreDots}>⋯</Text>
+        <Icon name="more" size={18} color={colors.ink3} strokeWidth={2} />
       </TouchableOpacity>
     </View>
   );
 }
 
-function ActionRow({ label, onPress, danger }: { label: string; onPress: () => void; danger?: boolean }) {
+function ActionRow({
+  icon,
+  label,
+  onPress,
+  danger,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  danger?: boolean;
+}) {
   return (
     <TouchableOpacity style={styles.actionRow} activeOpacity={0.7} onPress={onPress}>
+      <Icon
+        name={icon}
+        size={18}
+        color={danger ? colors.danger : colors.ink2}
+        strokeWidth={1.9}
+      />
       <Text style={[styles.actionText, danger && { color: colors.danger }]}>{label}</Text>
     </TouchableOpacity>
   );
@@ -247,7 +392,7 @@ function CalendarView({ vlogs }: { vlogs: Vlog[] }) {
           );
         })}
       </View>
-      <Text style={styles.calHint}>共 {marked.size} 天有 Vlog 记录 🎬</Text>
+      <Text style={styles.calHint}>共 {marked.size} 天有 Vlog 记录</Text>
     </View>
   );
 }
@@ -257,22 +402,35 @@ const styles = StyleSheet.create({
     height: 200,
     borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: colors.brand,
+    backgroundColor: colors.brandDeep,
     justifyContent: 'flex-end',
     padding: 16,
-    marginBottom: 14,
+    marginBottom: 12,
     ...shadow,
   },
+  autoBadge: {
+    position: 'absolute',
+    top: 12,
+    left: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(45,40,34,.42)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: radius.pill,
+  },
+  autoBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '600' },
   dur: {
     position: 'absolute',
     top: 12,
     right: 12,
-    backgroundColor: 'rgba(0,0,0,.3)',
+    backgroundColor: 'rgba(45,40,34,.42)',
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: radius.pill,
   },
-  durText: { color: '#fff', fontSize: 11 },
+  durText: { color: '#FFFFFF', fontSize: 11 },
   play: {
     position: 'absolute',
     top: '50%',
@@ -282,25 +440,41 @@ const styles = StyleSheet.create({
     marginLeft: -28,
     marginTop: -28,
     borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.9)',
+    backgroundColor: 'rgba(255,255,255,.92)',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow,
   },
-  playIcon: { fontSize: 22, color: colors.brandDeep, marginLeft: 3 },
-  heroTitle: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  heroDesc: { color: '#fff', fontSize: 12, marginTop: 4, opacity: 0.92 },
+  heroTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
+  heroDesc: { color: '#FFFFFF', fontSize: 12, marginTop: 4, opacity: 0.92 },
 
   pushNote: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.accentSoft,
+    gap: 7,
+    backgroundColor: colors.brandTint,
     borderRadius: radius.md,
     paddingVertical: 10,
     paddingHorizontal: 12,
-    marginBottom: 14,
+    marginBottom: 12,
   },
-  pushNoteText: { fontSize: 12, color: '#1B7D70', fontWeight: '600' },
+  pushNoteText: { fontSize: 12, color: colors.brandDeep, fontWeight: '600', flex: 1 },
+
+  genBtn: {
+    backgroundColor: colors.brandSoft,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.brand,
+  },
+  genBtnText: { fontSize: 15, fontWeight: '700', color: colors.brandDeep },
+  genBtnSub: { fontSize: 11, color: colors.ink3, marginTop: 3 },
+
+  genStatus: { fontSize: 14, color: colors.ink, fontWeight: '600', textAlign: 'center' },
+  genStatusSub: { fontSize: 11, color: colors.ink3, textAlign: 'center', marginTop: 6 },
 
   item: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   itemMain: { flex: 1, flexDirection: 'row', gap: 12, alignItems: 'center' },
@@ -308,23 +482,24 @@ const styles = StyleSheet.create({
     width: 78,
     height: 56,
     borderRadius: 12,
-    backgroundColor: '#EEF0F4',
+    backgroundColor: colors.neutralSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  thumbIcon: { fontSize: 22 },
   itemTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
   itemMeta: { fontSize: 11, color: colors.ink3, marginTop: 3 },
   moreBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
-  moreDots: { fontSize: 20, color: colors.ink3, fontWeight: '700' },
-  empty: { fontSize: 13, color: colors.ink3, textAlign: 'center', paddingVertical: 8 },
 
   playerBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(16,19,26,.6)',
+    backgroundColor: 'rgba(45,40,34,.55)',
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: 20,
+  },
+  backdropClose: {
+    position: 'absolute',
+    top: 0, left: 0, right: 0, bottom: 0,
   },
   player: {
     width: '100%',
@@ -334,29 +509,30 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   playerStage: {
-    height: 200,
+    height: 240,
     borderRadius: radius.md,
-    backgroundColor: '#2A3040',
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#2D2822',
+    overflow: 'hidden',
     marginBottom: 12,
   },
-  playerCover: { fontSize: 64, opacity: 0.85 },
-  playerPlay: {
-    position: 'absolute',
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playerPlayIcon: { fontSize: 22, color: colors.brandDeep, marginLeft: 3 },
   playerTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
   playerMeta: { fontSize: 12, color: colors.ink3, marginTop: 3 },
+  closeBtn: {
+    marginTop: 14,
+    backgroundColor: colors.bg,
+    borderRadius: radius.md,
+    paddingVertical: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  closeBtnText: { fontSize: 15, fontWeight: '600', color: colors.ink2 },
 
   actionRow: {
-    backgroundColor: colors.bg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.neutralSoft,
     borderRadius: radius.md,
     paddingVertical: 14,
     paddingHorizontal: 16,
@@ -371,7 +547,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 8,
-    backgroundColor: colors.bg,
+    backgroundColor: colors.neutralSoft,
   },
   calCellOn: { backgroundColor: colors.brandSoft },
   calDay: { fontSize: 12, color: colors.ink2 },

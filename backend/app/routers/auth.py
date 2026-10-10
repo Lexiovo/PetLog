@@ -1,4 +1,5 @@
 """邮箱密码登录 / 注册 / 登出 / 当前用户。错误 detail 是中文 UI 文案，前端原样展示。"""
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -7,7 +8,21 @@ from sqlalchemy.orm import Session
 from .. import auth, models
 from ..config import settings
 from ..db import get_db
-from ..schemas import AuthSessionOut, LoginIn, RegisterIn, ResetPasswordIn, SendCodeIn, SendCodeOut, UserOut
+from ..schemas import (
+    ChangePasswordIn,
+    FeedbackIn,
+    FeedbackOut,
+    AuthSessionOut,
+    LoginIn,
+    PushSettingsIn,
+    PushSettingsOut,
+    RegisterIn,
+    ResetPasswordIn,
+    SendCodeIn,
+    SendCodeOut,
+    UserOut,
+    UserUpdateIn,
+)
 from ..services import mailer, ratelimit
 
 router = APIRouter()
@@ -23,6 +38,15 @@ def _client_ip(req: Request) -> str:
 
 def user_out(u: models.User) -> UserOut:
     return UserOut(id=u.id, email=u.email, name=u.name, avatar=u.avatar)
+
+
+_HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def push_out(u: models.User) -> PushSettingsOut:
+    return PushSettingsOut(
+        enabled=u.push_enabled, dndStart=u.dnd_start, dndEnd=u.dnd_end
+    )
 
 
 def normalize_email(raw: str) -> str:
@@ -118,3 +142,113 @@ def logout():
 @router.get("/auth/me", response_model=UserOut)
 def me(user: models.User = Depends(auth.get_current_user)):
     return user_out(user)
+
+
+@router.patch("/auth/me", response_model=UserOut)
+def update_me(
+    body: UserUpdateIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """更新当前账号资料（头像 / 昵称）。头像可为图片 URI（含 data URI）或图标名。"""
+    if body.name is not None:
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(400, "昵称不能为空")
+        if len(name) > 80:
+            raise HTTPException(400, "昵称过长")
+        user.name = name
+    if body.avatar is not None:
+        if len(body.avatar) > 200_000:
+            raise HTTPException(400, "头像图片过大")
+        user.avatar = body.avatar
+    db.commit()
+    return user_out(user)
+
+
+@router.get("/settings/push", response_model=PushSettingsOut)
+def get_push(user: models.User = Depends(auth.get_current_user)):
+    return push_out(user)
+
+
+@router.patch("/settings/push", response_model=PushSettingsOut)
+def update_push(
+    body: PushSettingsIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """更新 App 消息推送偏好。免打扰时段为 24 小时制 HH:mm，允许跨零点。
+
+    字段级 PATCH：只改传了的字段，不整体替换（避免只发 {enabled} 把时段重置）。
+    """
+    if body.enabled is not None:
+        user.push_enabled = body.enabled
+    for field, value in (("dnd_start", body.dnd_start), ("dnd_end", body.dnd_end)):
+        if value is None:
+            continue
+        v = value.strip()
+        if not _HHMM.match(v):
+            raise HTTPException(400, "时段格式应为 24 小时制 HH:mm，如 23:00")
+        setattr(user, field, v)
+    db.commit()
+    return push_out(user)
+
+
+@router.post("/auth/change-password")
+def change_password(
+    body: ChangePasswordIn,
+    req: Request,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """登录后修改密码（校验旧密码）；成功后建议客户端重新登录。"""
+    ratelimit.check_login_attempt(user.email, _client_ip(req))
+    if not auth.verify_password(body.old_password, user.password_hash):
+        ratelimit.record_login_failure(user.email, _client_ip(req))
+        raise HTTPException(400, "旧密码不正确")
+    user.password_hash = auth.hash_password(body.new_password)
+    db.commit()
+    return {"ok": True}
+
+
+@router.delete("/auth/me")
+def delete_me(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """注销账号：删除用户及其全部关联数据（宠物/档案/记录/设备/反馈/用量/分析历史）。"""
+    from ..models import (
+        AiHistoryItem, AiUsage, Alert, CareStatus, Device, Feedback,
+        HealthModule, HealthProfile, HealthRecord, Pet, PetDeviceBinding,
+        TimelineEvent, WeightEntry,
+    )
+    pet_ids = [p.id for p in db.query(Pet).filter_by(user_id=user.id).all()]
+    for pid in pet_ids:
+        for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
+                      AiHistoryItem, Alert, TimelineEvent, CareStatus):
+            db.query(model).filter_by(pet_id=pid).delete()
+        db.query(PetDeviceBinding).filter_by(pet_id=pid).delete()
+        db.query(Pet).filter_by(id=pid).delete()
+    db.query(Device).filter_by(owner_user_id=user.id).delete()
+    db.query(Feedback).filter_by(user_id=user.id).delete()
+    db.query(AiUsage).filter_by(user_key=user.id).delete()
+    db.delete(user)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/feedback", response_model=FeedbackOut)
+def submit_feedback(
+    body: FeedbackIn,
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """帮助与反馈：提交反馈内容落库。"""
+    fb = models.Feedback(
+        user_id=user.id,
+        content=body.content.strip(),
+        created_at=datetime.now().isoformat(),
+    )
+    db.add(fb)
+    db.commit()
+    return FeedbackOut(ok=True, id=fb.id)

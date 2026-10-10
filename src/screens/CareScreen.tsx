@@ -13,15 +13,20 @@ import HlsPlayer from '../components/HlsPlayer';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
+import { EmptyPetGuide } from '../components/EmptyPetGuide';
+import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
+import { AcSettingSheet } from '../components/AcSettingSheet';
 import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
+import { Icon, IconName } from '../components/Icon';
+import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
-import { Alert, BehaviorType, TimelineEvent } from '../mock/types';
+import { Alert, BehaviorAnalysis, BehaviorType, TimelineEvent } from '../mock/types';
 
 function timeAgo(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -37,13 +42,14 @@ function nowHM(): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-const BEHAVIOR_EMOJI: Record<BehaviorType, string> = {
-  rest: '😴',
-  play: '🧶',
-  eat: '🍽️',
-  drink: '💧',
-  toilet: '🚽',
-  active: '🐾',
+/** 行为 → 线性图标名（数据层存图标名，UI 用 Icon 渲染）。 */
+const BEHAVIOR_ICON: Record<BehaviorType, string> = {
+  rest: 'moonSleep',
+  play: 'activity',
+  eat: 'utensils',
+  drink: 'droplet',
+  toilet: 'bowl',
+  active: 'paw',
 };
 
 const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
@@ -56,7 +62,7 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 ];
 
 export function CareScreen() {
-  const { currentPetId, dataVersion, refresh } = usePet();
+  const { currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
   const { ready } = useAuth();
   const toast = useToast();
 
@@ -75,7 +81,6 @@ export function CareScreen() {
   const streamBase = process.env.EXPO_PUBLIC_STREAM_BASE_URL ?? 'http://staging-petlog-api.srv';
   const hlsUrl = streamName ? `${streamBase}/live/${streamName}.m3u8` : null;
 
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
   const [climateBusy, setClimateBusy] = useState(false);
@@ -85,21 +90,39 @@ export function CareScreen() {
   const [flash, setFlash] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
+  // AI 行为分析
+  const [analysis, setAnalysis] = useState<BehaviorAnalysis | null>(null);
+  const [analyzing, setAnalyzing] = useState(false);
+
+  /** 触发 AI 行为分析（后台任务 + 轮询；结果落库，时间线/告警区直接展示） */
+  async function onAnalyze() {
+    if (analyzing || !currentPetId) return;
+    setAnalyzing(true);
+    try {
+      const result = await api.analyzeBehavior(currentPetId);
+      setAnalysis(result);
+      // 结果已落库：刷新时间线/告警（api.getTimeline/getAlerts 读到 AI 行）
+      refresh();
+      if (result.interventions.length > 0) {
+        toast(`🤖 检测到 ${result.interventions[0].behavior}`, 'sparkles');
+      } else {
+        toast('AI 分析完成', 'check');
+      }
+    } catch {
+      toast('分析失败，请检查后端配置');
+    } finally {
+      setAnalyzing(false);
+    }
+  }
+
   // 弹窗
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
+  const [explainAlert, setExplainAlert] = useState<Alert | null>(null);
+  const [acSettingOpen, setAcSettingOpen] = useState(false);
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
-
-  async function onSoothe(id: string) {
-    if (!currentPetId) return;
-    setBusyId(id);
-    await api.triggerSoothe(currentPetId, id);
-    setBusyId(null);
-    refresh();
-    toast('已开始安抚', 'sparkles');
-  }
 
   async function onToggleAc() {
     const next = !acValue;
@@ -108,9 +131,10 @@ export function CareScreen() {
       await api.toggleAc(next);
       refresh();
       toast(next ? '已开启空调联动' : '已关闭空调联动');
-    } catch {
-      setAcLocal(!next); // 米家云控制失败 → 回滚
-      toast('空调控制失败，请检查米家云配置');
+    } catch (e) {
+      setAcLocal(!next); // 失败 → 回滚
+      // 后端 detail 是中文 UI 文案（权限不足 / 米家云失败各有具体提示），直接透出
+      toast(e instanceof Error ? e.message : '空调控制失败，请重试');
     }
   }
 
@@ -121,9 +145,9 @@ export function CareScreen() {
       await api.togglePurifier(next);
       refresh();
       toast(next ? '已开启净化器' : '已关闭净化器');
-    } catch {
-      setPurifierLocal(!next); // 米家云控制失败 → 回滚
-      toast('净化器控制失败，请检查米家云配置');
+    } catch (e) {
+      setPurifierLocal(!next); // 失败 → 回滚
+      toast(e instanceof Error ? e.message : '净化器控制失败，请重试');
     }
   }
 
@@ -136,8 +160,8 @@ export function CareScreen() {
       const mode = res.control === 'xiaomi-cloud' ? '米家云真实控制' : '本地 mock';
       toast(`${res.detail} → 空调${res.acOn ? '开启' : '关闭'} · ${mode}`, 'sparkles');
       refresh();
-    } catch {
-      toast('AI 巡检失败，请检查后端配置');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'AI 巡检失败，请重试');
     } finally {
       setClimateBusy(false);
     }
@@ -146,7 +170,7 @@ export function CareScreen() {
   function onTalk() {
     setTalking((t) => {
       const next = !t;
-      toast(next ? '对讲已开启' : '对讲已结束', 'mic');
+      toast(next ? '对讲已开启（音频链路即将上线）' : '对讲已关闭', 'mic');
       return next;
     });
   }
@@ -154,8 +178,26 @@ export function CareScreen() {
   async function onSnapshot() {
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    // 抓拍结果存本地相册。当前「客厅摄像头」是 Mock 视图、无真实位图，
-    // 待接入真实抓图（如米家云 snapshot）后，在此调用 MediaLibrary.saveAsync 即可。
+    if (!frameUrl) {
+      toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
+      return;
+    }
+    // 抓拍当前帧：Web 端下载 jpg（绑定的是 go2rtc 帧地址）
+    if (typeof document !== 'undefined') {
+      try {
+        const res = await fetch(`${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast('已抓拍并保存到本地', 'camera');
+      } catch {
+        toast('抓拍失败，请检查摄像头流地址');
+      }
+      return;
+    }
     toast('已抓拍，已保存到本地相册', 'camera');
   }
 
@@ -170,9 +212,13 @@ export function CareScreen() {
     return (
       <>
         <PetSwitchHeader />
-        <View style={styles.loadingFull}>
-          <ActivityIndicator color={colors.brand} />
-        </View>
+        {petsLoaded && pets.length === 0 ? (
+          <EmptyPetGuide onAdded={refresh} />
+        ) : (
+          <View style={styles.loadingFull}>
+            <ActivityIndicator color={colors.brand} />
+          </View>
+        )}
       </>
     );
   }
@@ -183,20 +229,32 @@ export function CareScreen() {
     <>
       <PetSwitchHeader />
       <ScreenBody>
-        {/* 实时画面 */}
+        {/* 实时画面（绑定摄像头的帧流轮询） */}
         <View style={styles.live}>
           <View style={styles.camLabel}>
-            <Text style={styles.camLabelText}>📷 {cameraDevice?.displayName ?? '客厅摄像头'}</Text>
+            <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
+            <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          <View style={styles.liveBadge}>
-            <View style={styles.liveDot} />
-            <Text style={styles.liveBadgeText}>LIVE</Text>
-          </View>
+          {hlsUrl ? (
+            <View style={styles.liveBadge}>
+              <View style={styles.liveDot} />
+              <Text style={styles.liveBadgeText}>LIVE</Text>
+            </View>
+          ) : (
+            <View style={styles.liveBadge}>
+              <Text style={styles.liveBadgeText}>未连接</Text>
+            </View>
+          )}
           {hlsUrl ? (
             <HlsPlayer src={hlsUrl} style={styles.liveImg} />
           ) : (
             <View style={styles.liveCenter}>
-              <Text style={styles.liveEm}>{talking ? '🎙️' : '🎥'}</Text>
+              <Icon
+                name={talking ? 'mic' : 'camera'}
+                size={40}
+                color="#FFFFFF"
+                strokeWidth={1.5}
+              />
               <Text style={styles.liveHint}>
                 {talking ? '对讲中…' : '暂无摄像头，请在「我的」绑定'}
               </Text>
@@ -204,11 +262,30 @@ export function CareScreen() {
           )}
           {flash ? <View style={styles.flash} /> : null}
           <View style={styles.liveCtrl}>
-            <CamBtn label="🔊 对讲" active={talking} onPress={onTalk} />
-            <CamBtn label="📸 抓拍" onPress={onSnapshot} />
-            <CamBtn label="⛶ 全屏" onPress={() => setFullscreen(true)} />
+            <CamBtn icon="volume" label="对讲" active={talking} onPress={onTalk} />
+            <CamBtn icon="camera" label="抓拍" onPress={onSnapshot} />
+            <CamBtn icon="maximize" label="全屏" onPress={() => setFullscreen(true)} />
           </View>
         </View>
+
+        {/* AI 行为分析 */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onAnalyze}
+          disabled={analyzing}
+          style={styles.aiBtn}
+        >
+          <Text style={styles.aiBtnText}>
+            {analyzing ? '🤖 AI 分析中…' : '🤖 AI 行为分析'}
+          </Text>
+          {analysis ? (
+            <Text style={styles.aiBtnSub}>
+              {analysis.stats.llmCalls} 次分析 · {analysis.stats.motionPct}% 运动 · {analysis.alerts.length} 告警
+            </Text>
+          ) : (
+            <Text style={styles.aiBtnSub}>点击分析监控画面中的猫咪行为</Text>
+          )}
+        </TouchableOpacity>
 
         {/* 当前状态 */}
         <Card>
@@ -223,7 +300,9 @@ export function CareScreen() {
               </>
             ) : (
               <>
-                <Text style={styles.statusBig}>{status.data.emoji}</Text>
+                <View style={styles.statusEmWrap}>
+                  <Icon name={status.data.emoji} size={26} color={colors.brandDeep} strokeWidth={1.8} />
+                </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.statusLabel}>当前状态：{status.data.label}</Text>
                   <Text style={styles.statusSub}>
@@ -238,60 +317,77 @@ export function CareScreen() {
         {/* 异常告警 */}
         <SectionTitle
           title="异常告警"
-          priority="P0"
           more={alertList.length ? '全部' : undefined}
           onMore={() => setAlertsOpen(true)}
+          doodle
         />
-        <Card style={styles.alertCard}>
+        <Card tone="peach" style={styles.alertCard}>
           {alerts.loading && !alerts.data ? (
             <Skeleton height={54} />
           ) : alertList.length === 0 ? (
-            <Text style={styles.emptyText}>暂无告警，一切安好 🐾</Text>
+            <EmptyHint text="暂无告警，一切安好" />
           ) : (
-            alertList.map((a) => <AlertItem key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />)
+            alertList.map((a) => (
+              <AlertItem
+                key={a.id}
+                alert={a}
+                onDismiss={() => onDismiss(a.id)}
+                onExplain={() => setExplainAlert(a)}
+              />
+            ))
           )}
         </Card>
 
-        {/* 远程安抚 */}
-        <SectionTitle title="远程安抚" priority="P0" code="6.3" />
-        <Card>
-          <View style={styles.soothe}>
-            {(soothe.data ?? []).map((o) => (
-              <TouchableOpacity
-                key={o.id}
-                activeOpacity={0.75}
-                style={[styles.sootheBtn, o.active && styles.sootheBtnOn]}
-                onPress={() => onSoothe(o.id)}
-              >
-                {busyId === o.id ? (
-                  <ActivityIndicator color={colors.brandDeep} style={styles.sootheEm} />
-                ) : (
-                  <Text style={styles.sootheEm}>{o.emoji}</Text>
-                )}
-                <Text style={[styles.sootheLabel, o.active && styles.sootheLabelOn]}>{o.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Card>
-
-        {/* 环境联动 */}
-        <SectionTitle title="环境联动" priority="P1" />
+        {/* 设备联动 */}
+        <SectionTitle title="设备联动" doodle />
         <View style={styles.env}>
-          <Text style={styles.envEm}>🌡️</Text>
+          <View style={styles.envIcon}>
+            <Icon name="thermometer" size={19} color={colors.brandDeep} strokeWidth={1.9} />
+          </View>
           <View style={{ flex: 1 }}>
             {env.data ? (
               <>
-                <Text style={styles.envTitle}>
-                  客厅 {env.data.tempC}℃ · 湿度 {env.data.humidity}%
-                </Text>
-                <Text style={styles.envSub}>{env.data.note}</Text>
+                {env.data.tempC != null || env.data.humidity != null ? (
+                  <Text style={styles.envTitle}>
+                    {env.data.tempC != null ? `客厅 ${env.data.tempC}℃` : '客厅 —'}
+                    {env.data.humidity != null ? ` · 湿度 ${env.data.humidity}%` : ''}
+                  </Text>
+                ) : (
+                  <Text style={styles.envTitle}>未连接温湿度设备</Text>
+                )}
+                {env.data.airQuality ? (
+                  <View style={styles.airRow}>
+                    <Icon name="wind" size={12} color={colors.brandDeep} strokeWidth={2} />
+                    <Text style={styles.airLine}>
+                      PM2.5 {env.data.airQuality.pm25 ?? '—'} · CO₂ {env.data.airQuality.co2 ?? '—'}ppm
+                      {env.data.airQuality.hcho != null ? ` · 甲醛 ${env.data.airQuality.hcho}` : ''}
+                      {env.data.airQuality.filterLife != null ? ` · 滤芯 ${env.data.airQuality.filterLife}%` : ''}
+                    </Text>
+                  </View>
+                ) : null}
               </>
             ) : (
               <Skeleton height={30} />
             )}
-            <TouchableOpacity activeOpacity={0.7} onPress={onClimateAuto} disabled={climateBusy}>
-              <Text style={styles.climateBtn}>{climateBusy ? '🤖 AI 巡检中…' : '🤖 AI 联动巡检'}</Text>
-            </TouchableOpacity>
+            <View style={styles.envBtnRow}>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={onClimateAuto}
+                disabled={climateBusy}
+                style={styles.climateBtn}
+              >
+                <Icon name="sparkles" size={13} color={colors.brandDeep} strokeWidth={2} />
+                <Text style={styles.climateBtnText}>{climateBusy ? 'AI 巡检中…' : 'AI 联动巡检'}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                activeOpacity={0.7}
+                onPress={() => setAcSettingOpen(true)}
+                style={styles.climateBtn}
+              >
+                <Icon name="settings" size={13} color={colors.brandDeep} strokeWidth={2} />
+                <Text style={styles.climateBtnText}>空调设定</Text>
+              </TouchableOpacity>
+            </View>
           </View>
           <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
@@ -302,7 +398,9 @@ export function CareScreen() {
 
         {/* 空气净化器 */}
         <View style={styles.env}>
-          <Text style={styles.envEm}>🌬️</Text>
+          <View style={styles.envIcon}>
+            <Icon name="wind" size={19} color={colors.brandDeep} strokeWidth={1.9} />
+          </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.envTitle}>空气净化器</Text>
             <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
@@ -314,20 +412,20 @@ export function CareScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* 今日行为时间线 */}
+        {/* 今日行为时间线：主路径是 AI 行为识别自动写入，「记一笔」只作手动补充 */}
         <SectionTitle
           title="今日行为时间线"
-          priority="P0"
-          code="6.1"
           more="记一笔"
           onMore={() => setNoteOpen(true)}
-          style={{ marginTop: 16 }}
+          style={{ marginTop: 8 }}
+          doodle
         />
+        <Text style={styles.tlCaption}>AI 行为识别自动记录 · 可手动补记</Text>
         <Card>
           {timeline.loading && !timeline.data ? (
             <Skeleton height={80} />
           ) : (timeline.data ?? []).length === 0 ? (
-            <Text style={styles.emptyText}>今天还没有记录，点「记一笔」添加</Text>
+            <EmptyHint text="今天还没有识别到行为，可点「记一笔」补记" />
           ) : (
             <Timeline events={timeline.data ?? []} />
           )}
@@ -341,65 +439,110 @@ export function CareScreen() {
             <HlsPlayer src={hlsUrl} style={styles.fullscreenVideo} />
           ) : (
             <>
-              <Text style={styles.fullscreenEm}>🎥</Text>
-              <Text style={styles.fullscreenHint}>暂无摄像头画面 · 点击任意处退出</Text>
+              <Icon name="camera" size={64} color="#FFFFFF" strokeWidth={1.4} />
+              <Text style={styles.fullscreenHint}>未绑定摄像头</Text>
             </>
           )}
+          <Text style={styles.fullscreenHint}>点击任意处退出全屏</Text>
         </Pressable>
       </Modal>
 
       {/* 全部告警 */}
       <Sheet visible={alertsOpen} onClose={() => setAlertsOpen(false)} title="全部告警" tall>
         {alertList.length === 0 ? (
-          <Text style={styles.emptyText}>暂无告警 🐾</Text>
+          <EmptyHint text="暂无告警" width={96} />
         ) : (
           alertList.map((a) => (
-            <AlertItem key={a.id} alert={a} onDismiss={() => onDismiss(a.id)} />
+            <AlertItem
+              key={a.id}
+              alert={a}
+              onDismiss={() => onDismiss(a.id)}
+              onExplain={() => setExplainAlert(a)}
+            />
           ))
         )}
       </Sheet>
+
+      {/* 空调设定 */}
+      <AcSettingSheet
+        visible={acSettingOpen}
+        acOn={acValue}
+        defaultTemp={26}
+        onClose={() => setAcSettingOpen(false)}
+        onApplied={refresh}
+      />
+
+      {/* AI 告警解读 */}
+      <AiAlertExplainSheet alert={explainAlert} onClose={() => setExplainAlert(null)} />
 
       {/* 记一笔 */}
       <NoteSheet
         visible={noteOpen}
         onClose={() => setNoteOpen(false)}
         onSubmit={async (evt) => {
-          await api.addTimelineEvent(currentPetId, evt);
+          await api.addTimelineEvent(currentPetId, { ...evt, source: 'manual' });
           setNoteOpen(false);
           refresh();
-          toast('已记录一笔', 'check');
+          toast('已补记一笔', 'check');
         }}
       />
     </>
   );
 }
 
-function CamBtn({ label, onPress, active }: { label: string; onPress: () => void; active?: boolean }) {
+function CamBtn({
+  icon,
+  label,
+  onPress,
+  active,
+}: {
+  icon: IconName;
+  label: string;
+  onPress: () => void;
+  active?: boolean;
+}) {
   return (
     <TouchableOpacity
-      style={[styles.liveCtrlBtn, active && styles.liveCtrlBtnOn]}
+      style={[styles.camBtn, active && styles.camBtnOn]}
       activeOpacity={0.7}
       onPress={onPress}
     >
-      <Text style={styles.liveCtrlText}>{label}</Text>
+      <Icon name={icon} size={16} color="#FFFFFF" strokeWidth={1.9} />
+      <Text style={styles.camBtnText}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
-function AlertItem({ alert, onDismiss }: { alert: Alert; onDismiss: () => void }) {
+function AlertItem({
+  alert,
+  onDismiss,
+  onExplain,
+}: {
+  alert: Alert;
+  onDismiss: () => void;
+  onExplain: () => void;
+}) {
   const danger = alert.level === 'danger';
   return (
     <View style={[styles.alert, danger ? styles.alertDanger : styles.alertWarn]}>
-      <Text style={styles.alertIc}>{alert.icon}</Text>
+      <View style={styles.alertIcWrap}>
+        <Icon name={alert.icon} size={19} color={colors.brandDeep} strokeWidth={1.9} />
+      </View>
       <View style={{ flex: 1 }}>
         <Text style={styles.alertTitle}>
           {alert.time} {alert.title}
         </Text>
         <Text style={styles.alertDesc}>{alert.desc}</Text>
+        <View style={styles.alertBtnRow}>
+          <TouchableOpacity activeOpacity={0.7} onPress={onExplain} style={styles.alertExplainBtn}>
+            <Icon name="sparkles" size={11} color="#FFFFFF" strokeWidth={2} />
+            <Text style={styles.alertExplainText}>AI 解读</Text>
+          </TouchableOpacity>
+          <TouchableOpacity activeOpacity={0.7} onPress={onDismiss} style={styles.alertDismiss}>
+            <Text style={styles.alertDismissText}>已处理</Text>
+          </TouchableOpacity>
+        </View>
       </View>
-      <TouchableOpacity style={styles.alertDismiss} activeOpacity={0.7} onPress={onDismiss} hitSlop={6}>
-        <Text style={styles.alertDismissText}>已处理</Text>
-      </TouchableOpacity>
     </View>
   );
 }
@@ -445,7 +588,7 @@ function NoteSheet({
           label="记录"
           disabled={!valid}
           onPress={() =>
-            onSubmit({ time: time.trim(), type, icon: BEHAVIOR_EMOJI[type], act: act.trim() })
+            onSubmit({ time: time.trim(), type, icon: BEHAVIOR_ICON[type], act: act.trim() })
           }
         />
       </SheetActions>
@@ -454,8 +597,8 @@ function NoteSheet({
 }
 
 const NODE_COLOR: Record<string, string> = {
-  rest: colors.accent,
-  play: colors.warn,
+  rest: colors.brandLight,
+  play: colors.brand,
 };
 
 function Timeline({ events }: { events: TimelineEvent[] }) {
@@ -465,10 +608,16 @@ function Timeline({ events }: { events: TimelineEvent[] }) {
       {events.map((e, i) => (
         <View key={e.id} style={[styles.tlItem, i === events.length - 1 && { paddingBottom: 0 }]}>
           <View style={[styles.node, { borderColor: NODE_COLOR[e.type] ?? colors.brand }]} />
-          <Text style={styles.tlTime}>{e.time}</Text>
-          <Text style={styles.tlAct}>
-            {e.icon} {e.act}
-          </Text>
+          <View style={styles.tlTimeRow}>
+            <Text style={styles.tlTime}>{e.time}</Text>
+            <Text style={e.source === 'manual' ? styles.tlSrcManual : styles.tlSrcAi}>
+              {e.source === 'manual' ? '手动' : 'AI 识别'}
+            </Text>
+          </View>
+          <View style={styles.tlActRow}>
+            <Icon name={e.icon} size={15} color={colors.brandDeep} strokeWidth={1.9} />
+            <Text style={styles.tlAct}>{e.act}</Text>
+          </View>
         </View>
       ))}
     </View>
@@ -482,117 +631,188 @@ const styles = StyleSheet.create({
     height: 210,
     borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: '#333B4A',
+    backgroundColor: '#2D2822',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 14,
+    marginBottom: 12,
     ...shadow,
   },
   camLabel: {
     position: 'absolute',
     top: 12,
     left: 12,
-    backgroundColor: 'rgba(0,0,0,.35)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(45,40,34,.5)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
-  camLabelText: { color: '#fff', fontSize: 11 },
+  camLabelText: { color: '#FFFFFF', fontSize: 11 },
   liveBadge: {
     position: 'absolute',
     top: 12,
     right: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.danger,
+    gap: 6,
+    backgroundColor: 'rgba(45,40,34,.55)',
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,.16)',
   },
-  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#fff' },
-  liveBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
-  liveCenter: { alignItems: 'center', opacity: 0.7 },
-  liveEm: { fontSize: 40 },
-  liveHint: { color: '#fff', fontSize: 13, marginTop: 4 },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: colors.brandLight,
+  },
+  liveBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', letterSpacing: 1 },
+  liveCenter: { alignItems: 'center', opacity: 0.75, gap: 8 },
+  liveHint: { color: '#FFFFFF', fontSize: 13 },
   liveImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
-  flash: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#fff', opacity: 0.85 },
-  liveCtrl: { position: 'absolute', bottom: 12, left: 12, right: 12, flexDirection: 'row', gap: 8 },
-  liveCtrlBtn: {
-    flex: 1,
-    backgroundColor: 'rgba(255,255,255,.16)',
-    borderRadius: 10,
-    paddingVertical: 8,
-    alignItems: 'center',
+  flash: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: '#FFFFFF', opacity: 0.85 },
+  liveCtrl: {
+    position: 'absolute',
+    bottom: 12,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 16,
   },
-  liveCtrlBtnOn: { backgroundColor: colors.brand },
-  liveCtrlText: { color: '#fff', fontSize: 12 },
+  camBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: 'rgba(45,40,34,.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 1,
+  },
+  camBtnOn: { backgroundColor: colors.brand },
+  camBtnText: { color: '#FFFFFF', fontSize: 9, fontWeight: '600' },
 
-  fullscreen: { flex: 1, backgroundColor: '#12151C', alignItems: 'center', justifyContent: 'center' },
+  aiBtn: {
+    backgroundColor: colors.brandSoft,
+    borderRadius: radius.md,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 14,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: colors.brand,
+  },
+  aiBtnText: { fontSize: 15, fontWeight: '700', color: colors.brandDeep },
+  aiBtnSub: { fontSize: 11, color: colors.ink3, marginTop: 3 },
+
+  // 深色媒体区：与 colors.media 同色（摄像头 / 全屏播放）
+  fullscreen: {
+    flex: 1,
+    backgroundColor: '#2D2822',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   fullscreenVideo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
-  fullscreenEm: { fontSize: 72, opacity: 0.85 },
-  fullscreenHint: { color: '#fff', fontSize: 13, marginTop: 12, opacity: 0.7 },
+  fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
 
   statusStrip: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  statusBig: { fontSize: 30 },
+  statusEmWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: colors.neutralSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   statusLabel: { fontSize: 16, fontWeight: '700', color: colors.ink },
   statusSub: { fontSize: 12, color: colors.ink3, marginTop: 2 },
 
   alertCard: { padding: 12, gap: 10 },
-  alert: { flexDirection: 'row', gap: 12, alignItems: 'flex-start', borderRadius: radius.md, padding: 12, borderWidth: 1 },
-  alertWarn: { backgroundColor: colors.warnSoft, borderColor: colors.warnBorder },
-  alertDanger: { backgroundColor: colors.dangerSoft, borderColor: colors.dangerBorder },
-  alertIc: { fontSize: 20 },
+  alert: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'flex-start',
+    borderRadius: radius.md,
+    padding: 12,
+    borderWidth: 1,
+  },
+  alertWarn: { backgroundColor: colors.brandTint, borderColor: colors.brandLine },
+  alertDanger: { backgroundColor: colors.brandSoft, borderColor: colors.brandLine },
+  alertIcWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   alertTitle: { fontSize: 13, fontWeight: '700', color: colors.ink },
   alertDesc: { fontSize: 12, color: colors.ink2, marginTop: 2 },
-  alertDismiss: {
-    alignSelf: 'center',
-    backgroundColor: 'rgba(255,255,255,.7)',
+  alertBtnRow: { flexDirection: 'row', gap: 8, marginTop: 9 },
+  alertExplainBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.brand,
     borderRadius: radius.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  alertExplainText: { fontSize: 11, fontWeight: '700', color: '#FFFFFF' },
+  alertDismiss: {
+    backgroundColor: 'rgba(255,255,255,.8)',
+    borderRadius: radius.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   alertDismissText: { fontSize: 11, fontWeight: '700', color: colors.ink2 },
-  emptyText: { fontSize: 13, color: colors.ink3, textAlign: 'center', paddingVertical: 8 },
-
-  soothe: { flexDirection: 'row', gap: 10 },
-  sootheBtn: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-  },
-  sootheBtnOn: { backgroundColor: colors.brandSoft },
-  sootheEm: { fontSize: 24, marginBottom: 6, height: 28 },
-  sootheLabel: { fontSize: 12, fontWeight: '600', color: colors.ink2 },
-  sootheLabelOn: { color: colors.brandDeep },
 
   env: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.neutralSoft,
     borderWidth: 1,
-    borderColor: '#CFEEE8',
+    borderColor: colors.line,
     borderRadius: radius.md,
-    paddingVertical: 12,
+    paddingVertical: 11,
     paddingHorizontal: 14,
+    marginBottom: 10,
   },
-  envEm: { fontSize: 22 },
+  envIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   envTitle: { fontSize: 14, fontWeight: '700', color: colors.ink },
   envSub: { fontSize: 11, color: colors.ink3, marginTop: 2 },
+  airRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
+  airLine: { fontSize: 11, color: colors.brandDeep, fontWeight: '600' },
+  envBtnRow: { flexDirection: 'row', gap: 16 },
   climateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 6,
+  },
+  climateBtnText: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.brandDeep,
-    marginTop: 6,
   },
   switch: { width: 42, height: 24, borderRadius: 12, justifyContent: 'center', paddingHorizontal: 2 },
-  switchOn: { backgroundColor: colors.accent },
+  switchOn: { backgroundColor: colors.brand },
   switchOff: { backgroundColor: colors.ink3 },
-  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#fff' },
+  knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.card },
   knobOn: { alignSelf: 'flex-end' },
   knobOff: { alignSelf: 'flex-start' },
 
@@ -606,10 +826,39 @@ const styles = StyleSheet.create({
     width: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: '#fff',
+    backgroundColor: colors.card,
     borderWidth: 3,
     borderColor: colors.brand,
   },
+  tlCaption: {
+    fontSize: 11,
+    color: colors.ink3,
+    marginTop: -6,
+    marginBottom: 8,
+    marginHorizontal: 2,
+  },
+  tlTimeRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   tlTime: { fontSize: 11, color: colors.ink3 },
-  tlAct: { fontSize: 13, fontWeight: '600', color: colors.ink, marginTop: 1 },
+  tlSrcAi: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.brandDeep,
+    backgroundColor: colors.brandSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
+  tlSrcManual: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: colors.ink3,
+    backgroundColor: colors.neutralSoft,
+    borderRadius: radius.pill,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    overflow: 'hidden',
+  },
+  tlActRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  tlAct: { fontSize: 13, fontWeight: '600', color: colors.ink },
 });

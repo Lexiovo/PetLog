@@ -1,6 +1,6 @@
 /**
- * 表单原子：供各弹窗内的编辑表单复用，统一样式与交互。
- * Field(带标签输入) / Segmented(单选) / Stepper(数字步进) / 按钮 / 底部动作行。
+ * 表单原子：Field(带标签输入) / Segmented(单选) / Stepper(数字步进) / 按钮 / 底部动作行。
+ * 视觉对齐参考图：大圆角胶囊按钮 + 沙色输入框。
  */
 import React from 'react';
 import {
@@ -185,9 +185,7 @@ export function GhostButton({
       activeOpacity={0.8}
       onPress={onPress}
     >
-      <Text style={[styles.ghostBtnText, tone === 'danger' && styles.ghostBtnTextDanger]}>
-        {label}
-      </Text>
+      <Text style={[styles.ghostBtnText, tone === 'danger' && styles.ghostBtnTextDanger]}>{label}</Text>
     </TouchableOpacity>
   );
 }
@@ -198,80 +196,89 @@ export function SheetActions({ children }: { children: React.ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  fieldWrap: { gap: 6 },
-  label: { fontSize: 12, fontWeight: '600', color: colors.ink2 },
+  fieldWrap: { gap: 7 },
+  label: { fontSize: 12, fontWeight: '700', color: colors.ink2, letterSpacing: 0.2 },
   input: {
-    backgroundColor: colors.bg,
+    backgroundColor: colors.neutralSoft,
     borderRadius: radius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 13,
     fontSize: 15,
     color: colors.ink,
     borderWidth: 1,
     borderColor: colors.line,
   },
-  inputMultiline: { minHeight: 72, textAlignVertical: 'top' },
+  inputMultiline: { minHeight: 88, textAlignVertical: 'top' },
 
   segment: {
     flexDirection: 'row',
-    backgroundColor: colors.bg,
+    backgroundColor: colors.neutralSoft,
     borderRadius: radius.md,
-    padding: 3,
-    gap: 3,
+    padding: 4,
+    gap: 4,
   },
   segmentItem: {
     flex: 1,
-    paddingVertical: 9,
-    borderRadius: radius.md - 2,
+    paddingVertical: 10,
+    borderRadius: radius.sm,
     alignItems: 'center',
   },
-  segmentItemOn: { backgroundColor: colors.card },
-  segmentText: { fontSize: 13, fontWeight: '600', color: colors.ink2 },
-  segmentTextOn: { color: colors.brandDeep, fontWeight: '700' },
+  segmentItemOn: {
+    backgroundColor: colors.brandSoft,
+    shadowColor: '#5B4636',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  segmentText: { fontSize: 13, fontWeight: '700', color: colors.ink2 },
+  segmentTextOn: { color: colors.brandDeep },
 
   stepperRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   stepper: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    backgroundColor: colors.bg,
-    borderRadius: radius.md,
+    backgroundColor: colors.neutralSoft,
+    borderRadius: radius.pill,
     paddingHorizontal: 6,
     paddingVertical: 4,
   },
   stepBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 9,
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
     backgroundColor: colors.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepSign: { fontSize: 20, fontWeight: '700', color: colors.brandDeep, lineHeight: 22 },
-  stepValue: { fontSize: 15, fontWeight: '700', color: colors.ink, minWidth: 44, textAlign: 'center' },
+  stepValue: { fontSize: 15, fontWeight: '800', color: colors.ink, minWidth: 44, textAlign: 'center' },
 
   primaryBtn: {
     flex: 1,
     backgroundColor: colors.brand,
-    borderRadius: radius.md,
-    paddingVertical: 14,
+    borderRadius: radius.pill,
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  primaryBtnText: { fontSize: 15, fontWeight: '700', color: '#fff' },
-  btnDisabled: { opacity: 0.5 },
+  primaryBtnText: { fontSize: 15, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.4 },
+  btnDisabled: { opacity: 0.45 },
 
   ghostBtn: {
     flex: 1,
-    backgroundColor: colors.bg,
-    borderRadius: radius.md,
-    paddingVertical: 14,
+    backgroundColor: colors.card,
+    borderRadius: radius.pill,
+    paddingVertical: 15,
     alignItems: 'center',
     justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: colors.line,
   },
-  ghostBtnText: { fontSize: 15, fontWeight: '700', color: colors.ink2 },
-  ghostBtnDanger: { backgroundColor: colors.dangerSoft },
+  ghostBtnText: { fontSize: 15, fontWeight: '800', color: colors.ink },
+  ghostBtnDanger: { backgroundColor: colors.brandSoft, borderColor: colors.brandLine },
   ghostBtnTextDanger: { color: colors.danger },
 
-  actions: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  actions: { flexDirection: 'row', gap: 10, marginTop: 6 },
 });

@@ -16,7 +16,15 @@ from ..config import settings
 # 演示/测试账号（与前端 src/api/authToken.ts 的 DEMO_ACCOUNT 口径一致）
 TEST_EMAILS = {"demo@petlog.app"} | {f"test{i}@petlog.com" for i in range(1, 6)}
 
-KIND_LABEL = {"insight": "AI 健康分析", "climate": "AI 联动巡检"}
+KIND_LABEL = {
+    "insight": "AI 健康分析",
+    "climate": "AI 联动巡检",
+    "consult": "AI 问诊",
+    "vision": "AI 图像识别",
+    "report": "AI 健康周报",
+    "explain": "AI 告警解读",
+    # vlog 集锦生成不限次数（generate 不调 LLM，成本由 LLM_DAILY_BUDGET 硬顶）
+}
 
 
 def is_test_email(email: str | None) -> bool:
@@ -24,7 +32,12 @@ def is_test_email(email: str | None) -> bool:
 
 
 def daily_limit(kind: str, is_test: bool) -> int:
-    base = settings.QUOTA_INSIGHT_PER_DAY if kind == "insight" else settings.QUOTA_CLIMATE_PER_DAY
+    if kind == "insight":
+        base = settings.QUOTA_INSIGHT_PER_DAY
+    elif kind == "climate":
+        base = settings.QUOTA_CLIMATE_PER_DAY
+    else:  # AI 工具箱（问诊/识别/周报/解读）共用一档
+        base = settings.QUOTA_AI_EXTRA_PER_DAY
     return base * settings.QUOTA_TEST_MULTIPLIER if is_test else base
 
 

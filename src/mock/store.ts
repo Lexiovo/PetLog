@@ -6,13 +6,17 @@
 import * as seed from './data';
 import { installFlushOnBackground, load, save } from './persist';
 import {
+  AiHistoryItem,
+  AiWeeklyReport,
   Alert,
+  Device,
   HealthInsight,
   HealthModule,
   HealthProfile,
   HealthRecord,
   NotificationItem,
   Pet,
+  PushSettings,
   TimelineEvent,
   Vlog,
   WeightEntry,
@@ -21,14 +25,16 @@ import {
 /** 仅持有会被编辑的领域；纯静态数据(camera / statusByPet 等)仍直接从 data.ts 读。 */
 export interface StoreState {
   pets: Pet[];
+  devices: Device[];
   alertsByPet: Record<string, Alert[]>;
   timelineByPet: Record<string, TimelineEvent[]>;
-  activeSootheByPet: Record<string, string | null>;
   acOn: boolean;
   featuredVlog: Vlog | null;
   vlogHistory: Vlog[];
   notifications: NotificationItem[];
   healthByPet: Record<string, HealthProfile>;
+  /** App 消息推送偏好（含免打扰时段）。 */
+  push: PushSettings;
 }
 
 function clone<T>(v: T): T {
@@ -39,6 +45,9 @@ function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/** AI 分析历史最多保留的条数（最新在前）。 */
+const AI_HISTORY_LIMIT = 20;
+
 /** YYYY-MM-DD（本地日期）。 */
 export function today(): string {
   const d = new Date();
@@ -46,21 +55,18 @@ export function today(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-const defaultSootheId = seed.sootheOptions.find((o) => o.active)?.id ?? null;
-
 function seedState(): StoreState {
-  const activeSootheByPet: Record<string, string | null> = {};
-  for (const p of seed.pets) activeSootheByPet[p.id] = defaultSootheId;
   return {
     pets: clone(seed.pets),
+    devices: [],
     alertsByPet: clone(seed.alertsByPet),
     timelineByPet: clone(seed.timelineByPet),
-    activeSootheByPet,
     acOn: seed.environment.acOn,
     featuredVlog: clone(seed.featuredVlog),
     vlogHistory: clone(seed.vlogHistory),
     notifications: clone(seed.notifications),
     healthByPet: clone(seed.healthByPet),
+    push: clone(seed.pushSettings),
   };
 }
 
@@ -91,12 +97,12 @@ export const ready: Promise<void> = (async () => {
 export function addPet(input: Omit<Pet, 'id'>): Pet {
   const pet: Pet = { id: uid('pet'), ...input };
   state.pets.push(pet);
-  state.activeSootheByPet[pet.id] = defaultSootheId;
   state.alertsByPet[pet.id] = [];
   state.timelineByPet[pet.id] = [];
   state.healthByPet[pet.id] = {
     petId: pet.id,
     insight: null,
+    history: [],
     weightLog: pet.weightKg ? [{ date: today(), kg: pet.weightKg }] : [],
     modules: seed.healthByPet.cola.modules.map((m) => ({ ...m })),
     records: [],
@@ -117,8 +123,31 @@ export function deletePet(id: string): void {
   state.pets = state.pets.filter((p) => p.id !== id);
   delete state.alertsByPet[id];
   delete state.timelineByPet[id];
-  delete state.activeSootheByPet[id];
   delete state.healthByPet[id];
+  persist();
+}
+
+// ---------------------------------------------------------------- Device
+export function addDevice(input: {
+  provider: string;
+  providerDeviceId: string;
+  deviceType: Device['deviceType'];
+  displayName: string;
+}): Device {
+  const list = state.devices ?? (state.devices = []);
+  const device: Device = {
+    id: uid('dev'),
+    createdAt: new Date().toISOString(),
+    boundPetCount: 0,
+    ...input,
+  };
+  list.push(device);
+  persist();
+  return clone(device);
+}
+
+export function deleteDevice(id: string): void {
+  state.devices = (state.devices ?? []).filter((d) => d.id !== id);
   persist();
 }
 
@@ -273,13 +302,39 @@ export function deleteWeightEntry(petId: string, date: string): void {
   persist();
 }
 
+/** 往 AI 分析历史里追加一条快照（最新在前，裁到 AI_HISTORY_LIMIT）。 */
+function pushAiHistory(profile: HealthProfile, item: AiHistoryItem): void {
+  profile.history = [item, ...(profile.history ?? [])].slice(0, AI_HISTORY_LIMIT);
+}
+
 /** 写入 AI 分析结果（由 api 层的 refreshHealthInsight 调用）。 */
 export function setHealthInsight(petId: string, insight: HealthInsight): HealthInsight | undefined {
   const profile = state.healthByPet[petId];
   if (!profile) return undefined;
   profile.insight = insight;
+  pushAiHistory(profile, {
+    id: uid('ah'),
+    kind: 'insight',
+    generatedAt: insight.generatedAt,
+    payload: clone(insight),
+  });
   persist();
   return clone(insight);
+}
+
+/** 落一条 AI 健康周报到分析历史（由 api 层的 aiWeeklyReport 调用）。 */
+export function addAiWeeklyReport(petId: string, report: AiWeeklyReport): AiHistoryItem | undefined {
+  const profile = state.healthByPet[petId];
+  if (!profile) return undefined;
+  const item: AiHistoryItem = {
+    id: uid('ah'),
+    kind: 'weeklyReport',
+    generatedAt: new Date().toISOString(),
+    payload: clone(report),
+  };
+  pushAiHistory(profile, item);
+  persist();
+  return clone(item);
 }
 
 // ---------------------------------------------------------------- Care
@@ -295,9 +350,13 @@ export function setAcState(on: boolean): void {
   persist();
 }
 
-export function setSoothe(petId: string, optionId: string | null): void {
-  state.activeSootheByPet[petId] = optionId;
+/** 更新 App 消息推送偏好（含免打扰时段）。 */
+export function setPush(patch: Partial<PushSettings>): PushSettings {
+  // 旧持久化数据没有 push 字段时补一份默认值，避免 undefined 传播到 UI。
+  const cur = state.push ?? (state.push = clone(seed.pushSettings));
+  state.push = { ...cur, ...patch };
   persist();
+  return clone(state.push);
 }
 
 export function addTimelineEvent(
