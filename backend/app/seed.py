@@ -152,9 +152,34 @@ def seed_users_if_empty(db: Session) -> None:
     db.commit()
 
 
+def seed_demo_devices(db: Session) -> None:
+    """演示账号绑定真实米家设备（幂等：老库 pets 已种过也能补上）。
+    只绑 usr_demo —— Device 表 (provider, provider_device_id) 全局唯一，
+    同一台真实设备不能重复绑定给多个账号；其他测试账号走 _require_ac_control 的
+    测试邮箱放行，普通账号在「我的 → 设备管理」自行绑定。
+    did 来自米家云探针（python -m scripts.xiaomi_probe）。"""
+    now_iso = datetime.now().isoformat()
+    for dev in [
+        {"provider": "xiaomi", "provider_device_id": "2056579789", "device_type": "ac_partner",
+         "display_name": "空调插座", "owner_user_id": "usr_demo"},
+        {"provider": "xiaomi", "provider_device_id": "959586686", "device_type": "purifier",
+         "display_name": "米家全效空气净化器 Ultra", "owner_user_id": "usr_demo"},
+    ]:
+        exists = (
+            db.query(models.Device)
+            .filter_by(provider=dev["provider"], provider_device_id=dev["provider_device_id"])
+            .first()
+        )
+        if exists is None:
+            db.add(models.Device(created_at=now_iso, **dev))
+    db.commit()
+
+
 def seed_if_empty(db: Session) -> None:
     # 用户种子独立判空，且必须先跑：老库 pets 已种过时也要能补上演示用户
     seed_users_if_empty(db)
+    # 设备绑定独立幂等：老库也要补上，否则测试账号控制空调会被权限闸门 403
+    seed_demo_devices(db)
 
     if db.query(models.Pet).count() > 0:
         return
@@ -163,15 +188,6 @@ def seed_if_empty(db: Session) -> None:
     now_hm = (datetime.now() - timedelta(minutes=1)).strftime("%H:%M")
 
     db.add(models.Environment(id="default", note="真实设备读数 · 米家云接入", ac_on=False))
-
-    # 测试账号绑定真实米家设备（演示用；did 来自米家云探针）
-    for dev in [
-        {"provider": "xiaomi", "provider_device_id": "2056579789", "device_type": "ac_partner",
-         "display_name": "空调插座", "owner_user_id": "usr_demo"},
-        {"provider": "xiaomi", "provider_device_id": "959586686", "device_type": "purifier",
-         "display_name": "米家全效空气净化器 Ultra", "owner_user_id": "usr_demo"},
-    ]:
-        db.add(models.Device(created_at=now_iso, **dev))
 
     for p in PETS:
         db.add(models.Pet(**p))

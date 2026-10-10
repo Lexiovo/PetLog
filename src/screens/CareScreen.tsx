@@ -130,9 +130,10 @@ export function CareScreen() {
       await api.toggleAc(next);
       refresh();
       toast(next ? '已开启空调联动' : '已关闭空调联动');
-    } catch {
-      setAcLocal(!next); // 米家云控制失败 → 回滚
-      toast('空调控制失败，请检查米家云配置');
+    } catch (e) {
+      setAcLocal(!next); // 失败 → 回滚
+      // 后端 detail 是中文 UI 文案（权限不足 / 米家云失败各有具体提示），直接透出
+      toast(e instanceof Error ? e.message : '空调控制失败，请重试');
     }
   }
 
@@ -143,9 +144,9 @@ export function CareScreen() {
       await api.togglePurifier(next);
       refresh();
       toast(next ? '已开启净化器' : '已关闭净化器');
-    } catch {
-      setPurifierLocal(!next); // 米家云控制失败 → 回滚
-      toast('净化器控制失败，请检查米家云配置');
+    } catch (e) {
+      setPurifierLocal(!next); // 失败 → 回滚
+      toast(e instanceof Error ? e.message : '净化器控制失败，请重试');
     }
   }
 
@@ -158,8 +159,8 @@ export function CareScreen() {
       const mode = res.control === 'xiaomi-cloud' ? '米家云真实控制' : '本地 mock';
       toast(`${res.detail} → 空调${res.acOn ? '开启' : '关闭'} · ${mode}`, 'sparkles');
       refresh();
-    } catch {
-      toast('AI 巡检失败，请检查后端配置');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'AI 巡检失败，请重试');
     } finally {
       setClimateBusy(false);
     }

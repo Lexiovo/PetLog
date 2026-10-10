@@ -55,7 +55,12 @@ def _require_ac_control(db: Session, user: models.User) -> None:
         .first()
     )
     if owns is None:
-        raise HTTPException(403, "请先绑定空调设备（或使用团队测试账号）后再操作空调")
+        raise HTTPException(
+            403,
+            "你还没有绑定空调设备，无法操作空调。"
+            "请到「我的 → 设备管理 → 空调」添加空调伴侣（did 可用探针查询），"
+            "或改用团队测试账号 demo@petlog.app 体验演示设备。",
+        )
 
 # ---------------------------------------------------------------- 行为状态
 @router.get("/pets/{pet_id}/status", response_model=PetStatusOut)
