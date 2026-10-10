@@ -178,10 +178,19 @@ export function VlogScreen() {
           </Text>
         </TouchableOpacity>
 
-        <View style={styles.pushNote}>
-          <Icon name="check" size={14} color={colors.brandDeep} strokeWidth={2.4} />
-          <Text style={styles.pushNoteText}>已通过 App 消息推送 · 今日 09:30（1/2 条）</Text>
-        </View>
+        {/* 推送状态：真实反映已推送条数（不再写死文案） */}
+        {(() => {
+          const pushedCount = list.filter((v) => v.pushed).length;
+          if (pushedCount === 0) return null;
+          return (
+            <View style={styles.pushNote}>
+              <Icon name="check" size={14} color={colors.brandDeep} strokeWidth={2.4} />
+              <Text style={styles.pushNoteText}>
+                已通过 App 消息推送 · {pushedCount} 条
+              </Text>
+            </View>
+          );
+        })()}
 
         <SectionTitle title="往期日记" more="日历视图" onMore={() => setCalendarOpen(true)} doodle />
         <Card style={{ gap: 14 }}>

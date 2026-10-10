@@ -67,7 +67,7 @@ VALID_BEHAVIORS = {
 
 
 class InterventionManager:
-    """远程干预触发器 — 检测到焦虑等状态时触发安抚音乐/叫声"""
+    """干预事件检测器 — 检测到焦虑等状态时产出干预记录（供时间线/告警展示）"""
 
     def __init__(self):
         self._last_trigger: dict[str, float] = {}

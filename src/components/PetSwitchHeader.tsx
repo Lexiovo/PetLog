@@ -32,10 +32,10 @@ export function PetSwitchHeader() {
   const [addOpen, setAddOpen] = useState(false);
   const [adding, setAdding] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [read, setRead] = useState(false);
 
   const notifList = notifs.data ?? [];
-  const hasUnread = !read && notifList.length > 0;
+  // 有任一未读消息时显示小红点（read 字段来自后端；本地模式无 read 视为已读）
+  const hasUnread = notifList.some((n) => n.read === false);
 
   async function onAddPet(draft: Omit<Pet, 'id'>) {
     setAdding(true);
@@ -68,7 +68,8 @@ export function PetSwitchHeader() {
             activeOpacity={0.7}
             onPress={() => {
               setNotifOpen(true);
-              setRead(true);
+              // 打开通知中心即标记全部已读（真实落库）
+              void api.markAllNotificationsRead().then(() => notifs.reload());
             }}
           >
             <Icon name="bell" size={21} color={colors.ink} strokeWidth={1.7} />

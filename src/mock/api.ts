@@ -3,7 +3,8 @@
  * 双模式：
  * - 配置了 EXPO_PUBLIC_API_BASE_URL → 走真实后端（backend/，字段 camelCase 同构）
  * - 未配置 → 走本地 mock（内存态 + AsyncStorage），演示不依赖后端
- * 仅「健康档案 + 看护 + 宠物」接入后端；Vlog 等仍为 mock（后端不在本期范围）。
+ * 已接后端：健康档案 / 看护 / 宠物 / 设备 / AI 工具箱 / 消息推送（App 内 + 飞书）。
+ * Vlog 生成走后端，Vlog 列表仍为本地 mock。
  */
 import { API_BASE_URL, http, httpJson, isRemote } from '../api/client';
 import {
@@ -42,7 +43,6 @@ import {
   ResetPasswordInput,
   SendCodeInput,
   SettingGroup,
-  SootheOption,
   TimelineEvent,
   UserProfile,
   Vlog,
@@ -173,29 +173,30 @@ export const api = {
 
   getEnvironment: async (): Promise<Environment> => {
     if (isRemote()) return http<Environment>('/api/environment');
+    // 本地模式：未绑设备时无真实读数，不写死温湿度/空气质量
     return read<Environment>(() => ({
       ...db.environment,
       acOn: store.state.acOn,
-      airQuality: { pm25: 2, co2: 490, tvoc: 1, hcho: 0.03, filterLife: 65 },
     }));
-  },
-
-  /** 安抚选项：active 取当前宠物的持久化选择。 */
-  getSootheOptions: async (petId: string): Promise<SootheOption[]> => {
-    if (isRemote()) {
-      return http<SootheOption[]>(`/api/soothe-options?petId=${encodeURIComponent(petId)}`);
-    }
-    return read<SootheOption[]>(() => {
-      const activeId = store.state.activeSootheByPet[petId] ?? null;
-      return db.sootheOptions.map((o) => ({ ...o, active: o.id === activeId }));
-    });
   },
 
   getFeaturedVlog: () => read<Vlog | null>(() => store.state.featuredVlog),
 
   getVlogHistory: () => read<Vlog[]>(() => store.state.vlogHistory),
 
-  getNotifications: () => read<NotificationItem[]>(() => store.state.notifications),
+  getNotifications: async (): Promise<NotificationItem[]> => {
+    if (isRemote()) return http<NotificationItem[]>('/api/notifications');
+    return read<NotificationItem[]>(() => store.state.notifications);
+  },
+
+  /** 打开通知中心时调用：标记全部已读。 */
+  markAllNotificationsRead: async (): Promise<void> => {
+    if (isRemote()) {
+      await httpJson('/api/notifications/read-all', 'PATCH');
+      return;
+    }
+    // 本地模式：没有持久 read 字段，打开即视为已读（无操作）
+  },
 
   getHealthProfile: async (petId: string): Promise<HealthProfile> => {
     if (isRemote()) return http<HealthProfile>(`/api/pets/${petId}/health-profile`);
@@ -400,7 +401,7 @@ export const api = {
     return {
       cause: '可能因环境变化或需求未满足引起',
       severity: 'low',
-      action: '持续观察，必要时远程安抚',
+      action: '持续观察，必要时查看回放片段',
       isUrgent: false,
     };
   },
@@ -501,7 +502,19 @@ export const api = {
     const v = store.toggleVlogPushed(id);
     if (!v) return undefined;
     const title = '今日 Vlog 已推送';
-    if (v.pushed) {
+    if (isRemote()) {
+      // 真实推送：写 App 内消息中心 + 条件外发飞书（后端受推送偏好/免打扰约束）
+      if (v.pushed) {
+        await httpJson('/api/notifications', 'POST', {
+          title,
+          desc: `「${v.title}」已推送到 App 消息`,
+          tone: 'brand',
+          icon: 'film',
+        });
+      } else {
+        await http(`/api/notifications/by-title?title=${encodeURIComponent(title)}`, { method: 'DELETE' });
+      }
+    } else if (v.pushed) {
       const now = new Date();
       const hh = now.getHours().toString().padStart(2, '0');
       const mm = now.getMinutes().toString().padStart(2, '0');
@@ -649,21 +662,12 @@ export const api = {
     if (isRemote()) return httpJson<{ purifierOn: boolean }>('/api/environment/purifier', 'POST', { on });
     return { purifierOn: on };
   },
-  /** 触发一次安抚动作（持久化当前宠物的选择）。 */
-  async triggerSoothe(petId: string, optionId: string): Promise<{ ok: true; optionId: string }> {
-    if (isRemote()) {
-      return httpJson<{ ok: true; optionId: string }>(`/api/pets/${petId}/soothe`, 'POST', { optionId });
-    }
-    await store.ready;
-    store.setSoothe(petId, optionId);
-    return { ok: true, optionId };
-  },
   /**
    * AI 体感巡检：读室温 → AI/规则判断 → 开关空调。
    * remote 模式下后端走米家云真实控制；mock 模式本地规则模拟。
    */
   async climateAuto(inputTempC?: number): Promise<{
-    tempC: number;
+    tempC: number | null;
     humidity: number | null;
     decision: boolean;
     acOn: boolean;
@@ -676,6 +680,17 @@ export const api = {
     await store.ready;
     const envData = { ...db.environment, acOn: store.state.acOn };
     const tempC = inputTempC ?? envData.tempC;
+    // 本地模式无真实温湿度时无法判断，返回现状
+    if (tempC == null) {
+      return {
+        tempC: null,
+        humidity: envData.humidity,
+        decision: store.state.acOn,
+        acOn: store.state.acOn,
+        control: 'none',
+        detail: '未获取到温湿度读数，无法判断',
+      };
+    }
     const decision = tempC >= 28; // 与后端 rule 同款阈值
     if (decision !== store.state.acOn) store.setAcState(decision);
     return {

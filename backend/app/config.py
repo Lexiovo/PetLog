@@ -59,6 +59,10 @@ class Settings:
     JWT_TTL_SECONDS: int = int(os.getenv("JWT_TTL_SECONDS", str(60 * 60 * 24 * 7)))  # 7 天
     PBKDF2_ITERATIONS: int = int(os.getenv("PBKDF2_ITERATIONS", "260000"))
 
+    # ---------------------------------------------------------------- 消息推送
+    # 飞书机器人 webhook（群机器人）；不配则只走 App 内消息中心
+    FEISHU_WEBHOOK_URL: str = os.getenv("FEISHU_WEBHOOK_URL", "")
+
     # ---------------------------------------------------------------- AI 功能每日配额（服务端代理成本闸门）
     # key 只存后端，用户走配额使用 AI；测试账号倍数放宽
     QUOTA_INSIGHT_PER_DAY: int = int(os.getenv("QUOTA_INSIGHT_PER_DAY", "10"))  # 健康分析/人/天

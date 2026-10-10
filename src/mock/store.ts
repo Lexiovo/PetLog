@@ -28,7 +28,6 @@ export interface StoreState {
   devices: Device[];
   alertsByPet: Record<string, Alert[]>;
   timelineByPet: Record<string, TimelineEvent[]>;
-  activeSootheByPet: Record<string, string | null>;
   acOn: boolean;
   featuredVlog: Vlog | null;
   vlogHistory: Vlog[];
@@ -56,17 +55,12 @@ export function today(): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-const defaultSootheId = seed.sootheOptions.find((o) => o.active)?.id ?? null;
-
 function seedState(): StoreState {
-  const activeSootheByPet: Record<string, string | null> = {};
-  for (const p of seed.pets) activeSootheByPet[p.id] = defaultSootheId;
   return {
     pets: clone(seed.pets),
     devices: [],
     alertsByPet: clone(seed.alertsByPet),
     timelineByPet: clone(seed.timelineByPet),
-    activeSootheByPet,
     acOn: seed.environment.acOn,
     featuredVlog: clone(seed.featuredVlog),
     vlogHistory: clone(seed.vlogHistory),
@@ -103,7 +97,6 @@ export const ready: Promise<void> = (async () => {
 export function addPet(input: Omit<Pet, 'id'>): Pet {
   const pet: Pet = { id: uid('pet'), ...input };
   state.pets.push(pet);
-  state.activeSootheByPet[pet.id] = defaultSootheId;
   state.alertsByPet[pet.id] = [];
   state.timelineByPet[pet.id] = [];
   state.healthByPet[pet.id] = {
@@ -130,7 +123,6 @@ export function deletePet(id: string): void {
   state.pets = state.pets.filter((p) => p.id !== id);
   delete state.alertsByPet[id];
   delete state.timelineByPet[id];
-  delete state.activeSootheByPet[id];
   delete state.healthByPet[id];
   persist();
 }
@@ -365,11 +357,6 @@ export function setPush(patch: Partial<PushSettings>): PushSettings {
   state.push = { ...cur, ...patch };
   persist();
   return clone(state.push);
-}
-
-export function setSoothe(petId: string, optionId: string | null): void {
-  state.activeSootheByPet[petId] = optionId;
-  persist();
 }
 
 export function addTimelineEvent(

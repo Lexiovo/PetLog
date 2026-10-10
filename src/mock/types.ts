@@ -62,21 +62,15 @@ export interface AirQuality {
   filterLife?: number | null;
 }
 
+/** 环境读数（真实设备读取；未绑定设备/未配米家云时字段为 null）。 */
 export interface Environment {
-  tempC: number;
-  humidity: number;
+  tempC: number | null;
+  humidity: number | null;
   /** 已废弃：不再在界面上展示体感/联动说明文案。保留字段以兼容后端返回。 */
   note?: string;
   acOn: boolean;
   purifierOn: boolean;
   airQuality?: AirQuality | null;
-}
-
-export interface SootheOption {
-  id: string;
-  emoji: string;
-  label: string;
-  active: boolean;
 }
 
 export interface CameraFeed {
@@ -346,4 +340,6 @@ export interface NotificationItem {
   desc: string;
   time: string; // 如「10:23」「昨天」
   tone: 'brand' | 'warn' | 'accent';
+  /** 是否已读（后端 notifications 表字段；本地模式无此字段时视为已读）。 */
+  read?: boolean;
 }

@@ -11,7 +11,6 @@ import {
   PetStatus,
   PushSettings,
   SettingGroup,
-  SootheOption,
   TimelineEvent,
   Vlog,
 } from './types';
@@ -71,7 +70,7 @@ export const alertsByPet: Record<string, Alert[]> = {
       level: 'danger',
       icon: 'alert',
       title: '检测到持续吠叫',
-      desc: '建议远程安抚，或查看回放片段',
+      desc: '建议查看回放片段，确认是否异常',
       time: '10:23',
     },
     {
@@ -108,10 +107,11 @@ export const timelineByPet: Record<string, TimelineEvent[]> = {
   ],
 };
 
+/** 环境种子：未绑设备时无真实读数（tempC/humidity 为 null，不再写死假值）。 */
 export const environment: Environment = {
-  tempC: 27.5,
-  humidity: 55,
-  acOn: true,
+  tempC: null,
+  humidity: null,
+  acOn: false,
   purifierOn: false,
 };
 
@@ -121,12 +121,6 @@ export const pushSettings: PushSettings = {
   dndStart: '23:00',
   dndEnd: '07:00',
 };
-
-export const sootheOptions: SootheOption[] = [
-  { id: 'music', emoji: 'music', label: '安抚音乐', active: true },
-  { id: 'peer', emoji: 'paw', label: '同类叫声', active: false },
-  { id: 'owner', emoji: 'mic', label: '主人语音', active: false },
-];
 
 export const featuredVlog: Vlog = {
   id: 'v-today',
@@ -147,7 +141,7 @@ export const vlogHistory: Vlog[] = [
 
 /** 通知中心（App 消息推送收件箱种子）。 */
 export const notifications: NotificationItem[] = [
-  { id: 'n1', icon: 'alert', title: '检测到持续吠叫', desc: '可乐 · 建议远程安抚', time: '10:23', tone: 'warn' },
+  { id: 'n1', icon: 'alert', title: '检测到持续吠叫', desc: '可乐 · 建议查看回放片段', time: '10:23', tone: 'warn' },
   { id: 'n2', icon: 'film', title: '今日 Vlog 已生成', desc: '「可乐的一天」已推送到 App 消息', time: '09:30', tone: 'brand' },
   { id: 'n3', icon: 'syringe', title: '疫苗即将到期', desc: '可乐 · 猫三联加强 11月20日', time: '昨天', tone: 'accent' },
 ];
@@ -421,9 +415,9 @@ export const settingGroups: SettingGroup[] = [
     title: '设备管理',
     priority: 'P1',
     rows: [
-      // icon 用线性图标名（全站零 emoji）；value 是设备状态提示
-      { id: 'camera', icon: 'camera', label: '摄像头管理', value: '客厅 · 在线' },
-      { id: 'ac', icon: 'wind', label: '空调管理', value: '已连接' },
+      // icon 用线性图标名（全站零 emoji）；value 由真实绑定状态驱动（MeScreen 计算）
+      { id: 'camera', icon: 'camera', label: '摄像头管理' },
+      { id: 'ac', icon: 'wind', label: '空调管理' },
       { id: 'purifier', icon: 'sparkles', label: '空气净化器' },
     ],
   },
