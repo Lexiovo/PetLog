@@ -71,7 +71,6 @@ export function CareScreen() {
   const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const env = useAsync(() => api.getEnvironment(), [dataVersion]);
-  const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
   // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
   const devices = useAsync(() => api.getDevices(), [dataVersion]);
@@ -85,7 +84,6 @@ export function CareScreen() {
     return () => clearInterval(t);
   }, []);
 
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
   const [climateBusy, setClimateBusy] = useState(false);
@@ -115,9 +113,8 @@ export function CareScreen() {
       setAnalysis(result);
       // 结果已落库：刷新时间线/告警（api.getTimeline/getAlerts 读到 AI 行）
       refresh();
-      // 干预事件自动触发安抚
       if (result.interventions.length > 0) {
-        toast(`🤖 检测到 ${result.interventions[0].behavior}，已触发安抚音乐`, 'sparkles');
+        toast(`🤖 检测到 ${result.interventions[0].behavior}`, 'sparkles');
       } else {
         toast('AI 分析完成', 'check');
       }
@@ -136,15 +133,6 @@ export function CareScreen() {
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
-
-  async function onSoothe(id: string) {
-    if (!currentPetId) return;
-    setBusyId(id);
-    await api.triggerSoothe(currentPetId, id);
-    setBusyId(null);
-    refresh();
-    toast('已选择安抚方式（音频播放即将上线）', 'sparkles');
-  }
 
   async function onToggleAc() {
     const next = !acValue;
@@ -369,28 +357,6 @@ export function CareScreen() {
           )}
         </Card>
 
-        {/* 远程安抚 */}
-        <SectionTitle title="远程安抚" doodle />
-        <Card>
-          <View style={styles.soothe}>
-            {(soothe.data ?? []).map((o) => (
-              <TouchableOpacity
-                key={o.id}
-                activeOpacity={0.75}
-                style={[styles.sootheBtn, o.active && styles.sootheBtnOn]}
-                onPress={() => onSoothe(o.id)}
-              >
-                {busyId === o.id ? (
-                  <ActivityIndicator color={colors.brandDeep} style={styles.sootheEm} />
-                ) : (
-                  <Icon name={o.emoji} size={24} color={o.active ? colors.brandDeep : colors.ink2} strokeWidth={1.8} style={styles.sootheEm} />
-                )}
-                <Text style={[styles.sootheLabel, o.active && styles.sootheLabelOn]}>{o.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </Card>
-
         {/* 设备联动 */}
         <SectionTitle title="设备联动" doodle />
         <View style={styles.env}>
@@ -400,9 +366,14 @@ export function CareScreen() {
           <View style={{ flex: 1 }}>
             {env.data ? (
               <>
-                <Text style={styles.envTitle}>
-                  客厅 {env.data.tempC}℃ · 湿度 {env.data.humidity}%
-                </Text>
+                {env.data.tempC != null || env.data.humidity != null ? (
+                  <Text style={styles.envTitle}>
+                    {env.data.tempC != null ? `客厅 ${env.data.tempC}℃` : '客厅 —'}
+                    {env.data.humidity != null ? ` · 湿度 ${env.data.humidity}%` : ''}
+                  </Text>
+                ) : (
+                  <Text style={styles.envTitle}>未连接温湿度设备</Text>
+                )}
                 {env.data.airQuality ? (
                   <View style={styles.airRow}>
                     <Icon name="wind" size={12} color={colors.brandDeep} strokeWidth={2} />
@@ -824,20 +795,6 @@ const styles = StyleSheet.create({
     borderColor: colors.line,
   },
   alertDismissText: { fontSize: 11, fontWeight: '700', color: colors.ink2 },
-
-  soothe: { flexDirection: 'row', gap: 10 },
-  sootheBtn: {
-    flex: 1,
-    backgroundColor: colors.neutralSoft,
-    borderRadius: radius.md,
-    paddingVertical: 14,
-    paddingHorizontal: 8,
-    alignItems: 'center',
-  },
-  sootheBtnOn: { backgroundColor: colors.brandSoft },
-  sootheEm: { marginBottom: 6, height: 28, width: 24, alignItems: 'center', justifyContent: 'center' },
-  sootheLabel: { fontSize: 12, fontWeight: '600', color: colors.ink2 },
-  sootheLabelOn: { color: colors.brandDeep },
 
   env: {
     flexDirection: 'row',

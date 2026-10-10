@@ -69,6 +69,13 @@ export function MeScreen() {
     deviceList.some((d) => d.deviceType === 'camera') &&
     deviceList.some((d) => d.deviceType === 'ac_partner') &&
     deviceList.some((d) => d.deviceType === 'purifier');
+  // 设备类型 → 真实绑定状态文案（由 deviceList 驱动，不再写死）
+  function deviceRowValue(rowId: string): string | undefined {
+    const type = rowId === 'ac' ? 'ac_partner' : rowId === 'purifier' ? 'purifier' : 'camera';
+    const dev = deviceList.find((d) => d.deviceType === type);
+    return dev ? '已连接' : undefined;
+  }
+
   const [deviceSheet, setDeviceSheet] = useState<DevType | null>(null);
   const [camFormOpen, setCamFormOpen] = useState(false);
   const [camName, setCamName] = useState('');
@@ -348,7 +355,14 @@ export function MeScreen() {
           groups.data.map((g) => (
             <SettingsGroup
               key={g.id}
-              group={g}
+              group={
+                g.id === 'device'
+                  ? {
+                      ...g,
+                      rows: g.rows.map((r) => ({ ...r, value: deviceRowValue(r.id) })),
+                    }
+                  : g
+              }
               onRowPress={onSettingPress}
               status={g.id === 'device' ? (allConnected ? '已连接' : undefined) : undefined}
               rowSwitch={g.id === 'push' && push ? push.enabled : undefined}
@@ -415,8 +429,8 @@ export function MeScreen() {
           style={styles.contactRow}
           activeOpacity={0.7}
           onPress={() =>
-            void Linking.openURL('mailto:support@petlog.app?subject=PetLog 反馈').catch(() =>
-              toast('请用邮件客户端联系 support@petlog.app'),
+            void Linking.openURL('mailto:3177993573@qq.com?subject=PetLog 反馈').catch(() =>
+              toast('请用邮件客户端联系 3177993573@qq.com'),
             )
           }
         >
@@ -424,7 +438,7 @@ export function MeScreen() {
             <Icon name="mail" size={17} color={colors.brandDeep} strokeWidth={1.9} />
           </View>
           <Text style={[styles.contactText, { color: colors.brandDeep, fontWeight: '700' }]}>
-            support@petlog.app ›
+            3177993573@qq.com ›
           </Text>
         </TouchableOpacity>
         <Field
@@ -529,7 +543,7 @@ export function MeScreen() {
 · AI 分析所需的健康数据仅用于生成分析结果，不会用于其他用途
 · 你可以随时删除宠物与账号数据
 
-如有隐私相关问题，请联系 support@petlog.app`
+如有隐私相关问题，请联系 3177993573@qq.com`
             : `欢迎使用 PetLog：
 
 · 本应用提供宠物看护、健康记录与 AI 分析辅助功能
