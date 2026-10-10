@@ -57,3 +57,4 @@ backend/output/
 /go2rtc_win64/
 /start.bat
 /stop.bat
+deploy.env
