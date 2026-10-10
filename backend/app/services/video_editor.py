@@ -116,75 +116,87 @@ def select_highlight_clips(
     if not candidates:
         return []
 
-    # 两轮选片：① score≥1 按分排序（LLM 已知分优先于启发式估计）；
-    # ② 不足 30s 时用其余关键点补足（分数只定优先级，关键点才是提取依据）
-    scored = sorted(
-        (c for c in candidates if c[1] >= 1),
-        key=lambda x: (x[0].get("label_source") != "llm", -x[1], x[2]),
-    )
-    unscored = sorted(
-        (c for c in candidates if c[1] < 1),
-        key=lambda x: (-x[0].get("peak_energy", 0), x[2]),
-    )
+    # 两轮选片：① score≥1（LLM 已知分优先于启发式估计）；② 不足 30s 时用其余关键点补足。
+    # 贪心动态度量（每选一个重算）：分数 → 行为多样性（同类≤2，排后）→ 时段分散 → 高能优先。
+    # 用户反馈：动作明显/代表性的片段被 3 个相似早晨片段挤掉——多样性+时段分散是解法。
+    scored = [c for c in candidates if c[1] >= 1]
+    unscored = [c for c in candidates if c[1] < 1]
 
     selected: list[dict] = []
     total_duration = 0.0
 
+    def _try_place(seg: dict, score: float, anchor: float, fill: bool) -> bool:
+        """把一个候选放成片段；约束不过则返回 False。"""
+        nonlocal total_duration
+        v_base = seg.get("video_base_sec", 0.0)
+        v_dur = seg.get("video_duration_sec") or video_duration
+        v_start, v_end = v_base, v_base + v_dur
+
+        # 片段时长：score 越高取越长，5-10s；补位片取最长档；不超过源片段长度
+        clip_dur = clip_max if fill else round(clip_min + (clip_max - clip_min) * min(score / 3.0, 1.0))
+        clip_dur = max(1, min(clip_dur, v_dur))
+
+        # 关键点锚点居中；外扩 CLIP_PAD_SEC 避开段落无聊边缘，锚点夹回段内
+        seg_start = seg.get("start_sec", anchor - clip_dur)
+        seg_end = seg.get("end_sec", anchor + clip_dur)
+        lo = max(seg_start + settings.CLIP_PAD_SEC, v_start)
+        hi = min(seg_end - settings.CLIP_PAD_SEC, v_end - clip_dur)
+        if hi > lo:
+            anchor = min(max(anchor, lo), hi)
+
+        start = max(v_start, anchor - clip_dur / 2)
+        end = min(v_end, start + clip_dur)
+        start = max(v_start, end - clip_dur)  # 边界修正
+
+        # 总时长上限 60s（旧版只凑下限从未截断上限）
+        if total_duration + (end - start) > total_max and total_duration >= total_min:
+            return False
+
+        # 与已选片段重叠（绝对时间天然区分跨源；1s 间隔）
+        for sel in selected:
+            if start < sel["end"] + 1 and end > sel["start"] - 1:
+                return False
+
+        selected.append({
+            "start": round(start, 1),
+            "end": round(end, 1),
+            "score": score,
+            "behavior": seg.get("behavior", ""),
+            "description": seg.get("description", ""),
+            "video_path": seg.get("video_path", ""),
+            "video_base_sec": v_base,
+        })
+        total_duration += end - start
+        return True
+
     def _pick(cands: list, fill: bool = False) -> None:
         nonlocal total_duration
-        for seg, score, anchor in cands:
-            if len(selected) >= max_clips:
-                return
-            if total_duration >= total_target:
-                return
+        remaining = list(cands)
+        while remaining and len(selected) < max_clips and total_duration < total_target:
+            def rank(c):
+                seg, score, anchor = c
+                behavior = seg.get("behavior", "")
+                n_behavior = sum(1 for s in selected if s["behavior"] == behavior)
+                n_hour = sum(1 for s in selected if int(s["start"] // 3600) == int(anchor // 3600))
+                return (
+                    seg.get("label_source") != "llm",  # LLM 已知分优先
+                    -score,
+                    n_behavior >= 2,                   # 同类行为已满 2 个 → 排后（保证多样性）
+                    n_behavior,
+                    n_hour,                            # 同小时已有 → 排后（一天时段分散）
+                    -seg.get("peak_energy", 0),        # 同分高能（画面更活跃）优先
+                    anchor,                            # 最后按时间
+                )
 
-            # 源片段范围（多源：每天一段一个文件；单源：整支视频）
-            v_base = seg.get("video_base_sec", 0.0)
-            v_dur = seg.get("video_duration_sec") or video_duration
-            v_start, v_end = v_base, v_base + v_dur
-
-            # 片段时长：score 越高取越长，5-10s；补位片取最长档；不超过源片段长度
-            if fill:
-                clip_dur = clip_max
-            else:
-                clip_dur = round(clip_min + (clip_max - clip_min) * min(score / 3.0, 1.0))
-            clip_dur = max(1, min(clip_dur, v_dur))
-
-            # 关键点锚点居中；外扩 CLIP_PAD_SEC 避开段落无聊边缘，锚点夹回段内
-            seg_start = seg.get("start_sec", anchor - clip_dur)
-            seg_end = seg.get("end_sec", anchor + clip_dur)
-            lo = max(seg_start + settings.CLIP_PAD_SEC, v_start)
-            hi = min(seg_end - settings.CLIP_PAD_SEC, v_end - clip_dur)
-            if hi > lo:
-                anchor = min(max(anchor, lo), hi)
-
-            start = max(v_start, anchor - clip_dur / 2)
-            end = min(v_end, start + clip_dur)
-            start = max(v_start, end - clip_dur)  # 边界修正
-
-            # 总时长上限 60s（旧版只凑下限从未截断上限）
-            if total_duration + (end - start) > total_max and total_duration >= total_min:
-                continue
-
-            # 检查与已选片段是否重叠（同源视频内才有重叠问题；绝对时间天然区分跨源）
-            overlap = False
-            for sel in selected:
-                if start < sel["end"] + 1 and end > sel["start"] - 1:  # 间隔1s
-                    overlap = True
+            remaining.sort(key=rank)
+            placed = False
+            for i, (seg, score, anchor) in enumerate(remaining):
+                if _try_place(seg, score, anchor, fill):
+                    remaining.pop(i)
+                    placed = True
                     break
-            if overlap:
-                continue
-
-            selected.append({
-                "start": round(start, 1),
-                "end": round(end, 1),
-                "score": score,
-                "behavior": seg.get("behavior", ""),
-                "description": seg.get("description", ""),
-                "video_path": seg.get("video_path", ""),
-                "video_base_sec": v_base,
-            })
-            total_duration += end - start
+            if not placed:
+                return  # 剩余候选都放不进（重叠/超限）
 
     _pick(scored)
     if total_duration < total_min:
