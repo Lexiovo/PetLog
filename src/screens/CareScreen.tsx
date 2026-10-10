@@ -71,7 +71,8 @@ export function CareScreen() {
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   // ready 后才请求：避免 token 未恢复时 401，导致环境/设备数据加载失败
   const env = useAsync(() => api.getEnvironment(), [dataVersion], ready);
-  const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
+  const miAccount = useAsync(() => api.getMiAccount(), [dataVersion], ready);
+  const miBound = miAccount.data?.bound === true;
 
   // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存「流名」）
   const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
@@ -123,6 +124,8 @@ export function CareScreen() {
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
+  // 未绑定米家账号时禁用开关（点了只会 403）
+  const controlDisabled = !miBound;
 
   async function onToggleAc() {
     const next = !acValue;
@@ -178,27 +181,33 @@ export function CareScreen() {
   async function onSnapshot() {
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    if (!frameUrl) {
+    if (!hlsUrl) {
       toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
       return;
     }
-    // 抓拍当前帧：Web 端下载 jpg（绑定的是 go2rtc 帧地址）
-    if (typeof document !== 'undefined') {
-      try {
-        const res = await fetch(`${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
-        const blob = await res.blob();
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
-        a.click();
-        URL.revokeObjectURL(a.href);
-        toast('已抓拍并保存到本地', 'camera');
-      } catch {
-        toast('抓拍失败，请检查摄像头流地址');
-      }
+    // 抓拍当前帧：HLS 流无独立快照接口，从 <video> 元素截帧（Web 端）
+    if (typeof document === 'undefined') {
+      toast('抓拍暂仅支持 Web 端');
       return;
     }
-    toast('已抓拍，已保存到本地相册', 'camera');
+    const video = document.querySelector('video') as HTMLVideoElement | null;
+    if (!video || video.videoWidth === 0) {
+      toast('视频尚未开始播放，请稍后再试');
+      return;
+    }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d')?.drawImage(video, 0, 0);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/jpeg', 0.92);
+      a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
+      a.click();
+      toast('已抓拍并保存到本地', 'camera');
+    } catch {
+      toast('抓拍失败，请稍后再试');
+    }
   }
 
   async function onDismiss(id: string) {
@@ -347,7 +356,9 @@ export function CareScreen() {
           <View style={{ flex: 1 }}>
             {env.data ? (
               <>
-                {env.data.tempC != null || env.data.humidity != null ? (
+                {!miBound ? (
+                  <Text style={styles.envTitle}>未绑定米家账号</Text>
+                ) : env.data.tempC != null || env.data.humidity != null ? (
                   <Text style={styles.envTitle}>
                     {env.data.tempC != null ? `客厅 ${env.data.tempC}℃` : '客厅 —'}
                     {env.data.humidity != null ? ` · 湿度 ${env.data.humidity}%` : ''}
@@ -355,6 +366,9 @@ export function CareScreen() {
                 ) : (
                   <Text style={styles.envTitle}>未连接温湿度设备</Text>
                 )}
+                {!miBound ? (
+                  <Text style={styles.envSub}>请到「我的 → 米家账号」登录你的小米账号</Text>
+                ) : null}
                 {env.data.airQuality ? (
                   <View style={styles.airRow}>
                     <Icon name="wind" size={12} color={colors.brandDeep} strokeWidth={2} />
@@ -389,7 +403,7 @@ export function CareScreen() {
               </TouchableOpacity>
             </View>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc} disabled={controlDisabled}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, acValue ? styles.knobOn : styles.knobOff]} />
             </View>
@@ -403,9 +417,11 @@ export function CareScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.envTitle}>空气净化器</Text>
-            <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
+            <Text style={styles.envSub}>
+              {!miBound ? '未绑定米家账号' : purifierValue ? '运行中' : '已关闭'}
+            </Text>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier} disabled={controlDisabled}>
             <View style={[styles.switch, purifierValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, purifierValue ? styles.knobOn : styles.knobOff]} />
             </View>

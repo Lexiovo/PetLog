@@ -61,17 +61,13 @@ def test_test_account_gets_multiplied_quota(client, monkeypatch):
     assert res.status_code == 429
 
 
-def test_climate_quota_separate_bucket(client, monkeypatch):
+def test_climate_quota_separate_bucket(client, monkeypatch, fake_mi):
     monkeypatch.setattr(settings, "QUOTA_CLIMATE_PER_DAY", 1)
     monkeypatch.setattr(settings, "QUOTA_INSIGHT_PER_DAY", 0)  # insight 已 0
     headers, _ = _register_and_pet(client, "quota2@petlog.com")
-    # 空调控制权限：绑定空调伴侣后放行
-    client.post(
-        "/api/devices",
-        json={"provider": "xiaomi", "providerDeviceId": "did-quota2",
-              "deviceType": "ac_partner", "displayName": "空调"},
-        headers=headers,
-    )
+    # 空调控制权限：绑定米家账号 + 空调伴侣后放行
+    from tests.conftest import bind_mi_for
+    bind_mi_for("quota2@petlog.com", ac_did="did-quota2", pur_did="did-pur-q2")
     # climate 与 insight 是独立桶
     res = client.post("/api/environment/climate/auto", json={"tempC": 30}, headers=headers)
     assert res.status_code == 200
