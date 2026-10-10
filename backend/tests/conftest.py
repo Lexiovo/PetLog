@@ -25,6 +25,8 @@ os.environ["DEEPSEEK_API_KEY"] = ""
 os.environ["CLIMATE_AI"] = "rule"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
+# 测试不跑往期回放自补（启动线程会真扫视频/调 LLM/抢 sqlite 锁）
+os.environ["DEMO_VLOG_HISTORY_SEED"] = "0"
 
 from app.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402

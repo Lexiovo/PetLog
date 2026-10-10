@@ -61,6 +61,36 @@ async function read<T>(select: () => T): Promise<T> {
   return clone(select());
 }
 
+/** 后端往期回放记录（VlogRecordOut，camelCase）→ 前端 Vlog */
+interface VlogRecordWire {
+  id: string;
+  title: string;
+  date: string;
+  dateLabel: string;
+  durationSec: number;
+  desc?: string;
+  cover?: string;
+  pushed?: boolean;
+  featured?: boolean;
+  videoUrl: string;
+  clipCount?: number;
+  clips?: VlogClip[];
+}
+
+function mapVlog(r: VlogRecordWire): Vlog {
+  return {
+    id: r.id,
+    title: r.title,
+    date: r.dateLabel, // 「10月9日」展示文案
+    durationSec: r.durationSec,
+    desc: r.desc ?? '',
+    pushed: r.pushed ?? false,
+    cover: r.cover ?? '🎬',
+    featured: r.featured ?? false,
+    clips: r.clips ?? [],
+  };
+}
+
 /** 随机 id（仅 mock 模式造用户 id / token 用；与 store.uid 同款格式）。 */
 function uid(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -180,9 +210,23 @@ export const api = {
     }));
   },
 
-  getFeaturedVlog: () => read<Vlog | null>(() => store.state.featuredVlog),
+  /** 往期回放：最新一条作「今日精选」hero。 */
+  getFeaturedVlog: async (): Promise<Vlog | null> => {
+    if (isRemote()) {
+      const rows = await http<VlogRecordWire[]>('/api/vlogs');
+      return rows.length ? mapVlog(rows[0]) : null;
+    }
+    return read<Vlog | null>(() => store.state.featuredVlog);
+  },
 
-  getVlogHistory: () => read<Vlog[]>(() => store.state.vlogHistory),
+  /** 往期回放列表（持久化在后端 vlog_records，按账号隔离）。 */
+  getVlogHistory: async (): Promise<Vlog[]> => {
+    if (isRemote()) {
+      const rows = await http<VlogRecordWire[]>('/api/vlogs');
+      return rows.map(mapVlog);
+    }
+    return read<Vlog[]>(() => store.state.vlogHistory);
+  },
 
   getNotifications: async (): Promise<NotificationItem[]> => {
     if (isRemote()) return http<NotificationItem[]>('/api/notifications');
@@ -488,8 +532,12 @@ export const api = {
     store.deleteDevice(id);
   },
 
-  // ---------------------------------------------------------------- Vlog 写（mock only）
+  // ---------------------------------------------------------------- Vlog 写
   async renameVlog(id: string, title: string): Promise<Vlog | undefined> {
+    if (isRemote()) {
+      const r = await httpJson<VlogRecordWire>(`/api/vlogs/${id}`, 'PATCH', { title });
+      return mapVlog(r);
+    }
     await store.ready;
     return store.renameVlog(id, title);
   },
@@ -497,12 +545,11 @@ export const api = {
    * 切换 Vlog 推送。推送通道只有 App 消息：切到「已推送」写入通知中心，
    * 切回「未推送」回收那条消息。
    */
-  async toggleVlogPushed(id: string): Promise<Vlog | undefined> {
-    await store.ready;
-    const v = store.toggleVlogPushed(id);
-    if (!v) return undefined;
+  async toggleVlogPushed(id: string, pushed: boolean): Promise<Vlog | undefined> {
     const title = '今日 Vlog 已推送';
     if (isRemote()) {
+      const r = await httpJson<VlogRecordWire>(`/api/vlogs/${id}`, 'PATCH', { pushed });
+      const v = mapVlog(r);
       // 真实推送：写 App 内消息中心 + 条件外发飞书（后端受推送偏好/免打扰约束）
       if (v.pushed) {
         await httpJson('/api/notifications', 'POST', {
@@ -514,7 +561,12 @@ export const api = {
       } else {
         await http(`/api/notifications/by-title?title=${encodeURIComponent(title)}`, { method: 'DELETE' });
       }
-    } else if (v.pushed) {
+      return v;
+    }
+    await store.ready;
+    const v = store.toggleVlogPushed(id); // mock：内部翻转
+    if (!v) return undefined;
+    if (v.pushed) {
       const now = new Date();
       const hh = now.getHours().toString().padStart(2, '0');
       const mm = now.getMinutes().toString().padStart(2, '0');
@@ -531,6 +583,10 @@ export const api = {
     return v;
   },
   async deleteVlog(id: string): Promise<void> {
+    if (isRemote()) {
+      await http(`/api/vlogs/${id}`, { method: 'DELETE' });
+      return;
+    }
     await store.ready;
     store.deleteVlog(id);
   },

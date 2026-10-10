@@ -93,6 +93,15 @@ class Settings:
     TEST_VIDEO_DIR: str = os.getenv("TEST_VIDEO_DIR", "")  # 空则用默认 day 目录
     TEST_VIDEO_PATH: str = os.getenv("TEST_VIDEO_PATH", "")  # 单文件模式（legacy）
 
+    # ---------------------------------------------------------------- 集锦产物目录（按账号分目录）
+    # 生成与读取统一走这里；容器部署设 /app/data/vlogs（数据盘挂载点，持久化）。
+    # 结构：<VLOG_OUTPUT_DIR>/<user_id>/vlog_xxx.mp4 —— 账号隔离
+    VLOG_OUTPUT_DIR: str = os.getenv("VLOG_OUTPUT_DIR", "")  # 空则 backend/output/（本地开发）
+
+    # ---------------------------------------------------------------- 往期回放自补（启动后台线程）
+    # 1=启动时自动补 10月9日 往期回放（幂等，缺记录才生成）；测试环境置 0（避免测试触发真扫描/LLM）
+    DEMO_VLOG_HISTORY_SEED: str = os.getenv("DEMO_VLOG_HISTORY_SEED", "1")
+
     # ---------------------------------------------------------------- 传统视觉（CPU，无深度学习模型）
     # 快层全天扫长视频：MOG2 背景差分 + HSV 猫在场（hybrid_monitor 原型移植）
     VISION_SAMPLE_FPS: float = float(os.getenv("VISION_SAMPLE_FPS", "2"))  # 扫描采样帧率

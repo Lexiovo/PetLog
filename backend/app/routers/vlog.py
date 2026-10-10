@@ -17,17 +17,15 @@ from sqlalchemy.orm import Session
 from ..auth import get_current_user
 from ..config import settings
 from ..db import get_db
-from ..models import User
-from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut
+from ..models import User, VlogRecord
+from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut, VlogRecordOut
 from ..services import behavior_pipeline, cat_monitor, video_editor
 from ..services.ownership import get_owned_pet
+from ..services.video_editor import vlog_dir as _vlog_dir  # 账号目录（与 seed 共用）
+from ..services.video_editor import vlog_root as _vlog_root
 
 logger = logging.getLogger("petlog.vlog")
 router = APIRouter()
-
-# 生成的视频存放目录（容器部署时挂载持久化卷 /app/output）
-OUTPUT_DIR = Path(__file__).resolve().parent.parent.parent / "output"
-OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _get_source_videos() -> list[dict]:
@@ -76,6 +74,13 @@ class InterventionInstruction(BaseModel):
     sound: str
     duration_sec: float
     triggered_at: float
+
+
+class VlogPatch(BaseModel):
+    """往期回放改名/推送切换（可选字段）"""
+
+    title: str | None = None
+    pushed: bool | None = None
 
 
 # ─── API 路由 ─────────────────────────────────────────────────────────────
@@ -206,27 +211,44 @@ def generate_vlog(
     try:
         t0 = time.time()
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
+        user_dir = _vlog_dir(str(user.id))  # 账号隔离：<root>/<user_id>/
         vlog_result = video_editor.generate_daily_vlog(
-            segments, run.key_points or [], str(OUTPUT_DIR),
+            segments, run.key_points or [], str(user_dir),
             add_bgm=add_bgm, output_name=output_name,
         )
 
-        video_url = f"/api/vlog/video/{output_name}"
+        video_url = f"/api/vlog/video/{user.id}/{output_name}"
         total_sec = vlog_result["total_sec"]
         clips = vlog_result["clips"]
 
         vlog_meta = {
             "title": f"今日精彩集锦 · {len(clips)} 个片段",
-            "date": f"{time.localtime().tm_mon}月{time.localtime().tm_mday}日",
+            "date": _date_label(run.day),
             "durationSec": total_sec,
             "desc": _generate_desc(clips),
             "cover": "🎬",
             "clips": clips,
         }
 
+        # 持久化往期回放记录（账号归属）
+        record = VlogRecord(
+            user_id=str(user.id),
+            pet_id=pet_id,
+            date=run.day or behavior_pipeline.behavior_store.today(),
+            title=vlog_meta["title"],
+            desc=vlog_meta["desc"],
+            duration_sec=total_sec,
+            clip_count=len(clips),
+            clips=clips,
+            video_name=output_name,
+            created_at=behavior_pipeline.behavior_store.now_iso(),
+        )
+        db.add(record)
+        db.commit()
+
         result = behavior_pipeline.build_analysis_result(run)
         logger.info(
-            f"Vlog 生成完成: {output_name}, {total_sec:.0f}s, {len(clips)}片段, "
+            f"Vlog 生成完成: {user.id}/{output_name}, {total_sec:.0f}s, {len(clips)}片段, "
             f"耗时{time.time() - t0:.0f}s"
         )
         return VlogGenerateOut(
@@ -246,12 +268,76 @@ def generate_vlog(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/vlog/video/{filename}")
-async def get_video(filename: str):
-    """服务生成的集锦视频文件"""
-    # resolve 后限定在 OUTPUT_DIR 内：拦截 ".." 与任何穿越拼接
-    file_path = (OUTPUT_DIR / filename).resolve()
-    if not file_path.is_file() or not file_path.is_relative_to(OUTPUT_DIR.resolve()):
+@router.get("/vlogs", response_model=list[VlogRecordOut])
+def list_vlogs(
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """往期回放列表（按账号隔离，新的在前）。"""
+    rows = (
+        db.query(VlogRecord)
+        .filter(VlogRecord.user_id == str(user.id))
+        .order_by(VlogRecord.date.desc(), VlogRecord.created_at.desc())
+        .all()
+    )
+    return [_record_out(r, is_featured=(i == 0)) for i, r in enumerate(rows)]
+
+
+@router.patch("/vlogs/{vlog_id}", response_model=VlogRecordOut)
+def update_vlog(
+    vlog_id: str,
+    body: VlogPatch,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """往期回放改名 / 推送开关（仅本人）"""
+    rec = (
+        db.query(VlogRecord)
+        .filter(VlogRecord.id == vlog_id, VlogRecord.user_id == str(user.id))
+        .first()
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    if body.title is not None:
+        rec.title = body.title.strip()[:120] or rec.title
+    if body.pushed is not None:
+        rec.pushed = body.pushed
+    db.commit()
+    return _record_out(rec)
+
+
+@router.delete("/vlogs/{vlog_id}")
+def delete_vlog(
+    vlog_id: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """删除往期回放（仅本人；连带删除视频文件）"""
+    rec = (
+        db.query(VlogRecord)
+        .filter(VlogRecord.id == vlog_id, VlogRecord.user_id == str(user.id))
+        .first()
+    )
+    if rec is None:
+        raise HTTPException(status_code=404, detail="记录不存在")
+    if rec.video_name:
+        f = _vlog_dir(str(user.id)) / rec.video_name
+        if f.is_file():
+            f.unlink()
+    db.delete(rec)
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/vlog/video/{user_id}/{filename}")
+async def get_video(user_id: str, filename: str, user: User = Depends(get_current_user)):
+    """服务生成的集锦视频文件（账号隔离：只能取自己的）"""
+    if str(user.id) != user_id:
+        raise HTTPException(status_code=404, detail="视频不存在")  # 不泄露他人资源是否存在
+    # resolve 后限定在该账号目录内：拦截 ".." 与任何穿越拼接
+    user_dir = _vlog_dir(user_id)
+    file_path = (user_dir / filename).resolve()
+    if not file_path.is_file() or not file_path.is_relative_to(user_dir.resolve()):
         raise HTTPException(status_code=404, detail="视频不存在")
     return FileResponse(str(file_path), media_type="video/mp4")
 
@@ -274,6 +360,32 @@ async def trigger_intervention(instruction: InterventionInstruction):
         "instruction": instruction.model_dump(),
         "note": "干预指令已发送，等待 APP 端执行",
     }
+
+
+def _date_label(date_str: str) -> str:
+    """YYYY-MM-DD → 「10月9日」展示文案。"""
+    try:
+        y, m, d = date_str.split("-")
+        return f"{int(m)}月{int(d)}日"
+    except (ValueError, AttributeError):
+        return date_str or ""
+
+
+def _record_out(r: VlogRecord, is_featured: bool = False) -> VlogRecordOut:
+    return VlogRecordOut(
+        id=r.id,
+        title=r.title,
+        date=r.date,
+        date_label=_date_label(r.date),
+        duration_sec=r.duration_sec,
+        desc=r.desc,
+        cover=r.cover or "🎬",
+        pushed=r.pushed,
+        featured=is_featured or r.featured,
+        video_url=f"/api/vlog/video/{r.user_id}/{r.video_name}",
+        clip_count=r.clip_count,
+        clips=r.clips or [],
+    )
 
 
 def _generate_desc(clips: list[dict]) -> str:

@@ -90,7 +90,7 @@ export function VlogScreen() {
   const list = history.data ?? [];
 
   async function onTogglePush(v: Vlog) {
-    await api.toggleVlogPushed(v.id);
+    await api.toggleVlogPushed(v.id, !v.pushed);
     setActionOn(null);
     refresh();
     toast(v.pushed ? '已取消推送' : '已推送到 App 消息', 'share');
