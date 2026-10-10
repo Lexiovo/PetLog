@@ -15,6 +15,7 @@ import { PetSwitchHeader } from '../components/PetSwitchHeader';
 import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
 import { AcSettingSheet } from '../components/AcSettingSheet';
+import { CameraStream } from '../components/CameraStream';
 import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -72,13 +73,16 @@ export function CareScreen() {
   const devices = useAsync(() => api.getDevices(), [dataVersion]);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
   const frameUrl = cameraDevice?.providerDeviceId;
+  const isHlsStream = !!frameUrl && /\.m3u8(?:$|[?#])/i.test(frameUrl);
+  const [hlsPlaying, setHlsPlaying] = useState(false);
 
-  // 实时帧轮询：go2rtc 持续出 MJPEG，前端定时刷新取最新帧。
+  // 旧版 JPEG 帧地址继续轮询；HLS 播放器会自行持续拉流。
   const [frameNonce, setFrameNonce] = useState(0);
   useEffect(() => {
+    if (isHlsStream) return;
     const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
     return () => clearInterval(t);
-  }, []);
+  }, [isHlsStream]);
 
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
@@ -175,12 +179,16 @@ export function CareScreen() {
   }
 
   async function onSnapshot() {
-    setFlash(true);
-    setTimeout(() => setFlash(false), 220);
     if (!frameUrl) {
       toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
       return;
     }
+    if (isHlsStream) {
+      toast('HLS 直播暂不支持抓拍');
+      return;
+    }
+    setFlash(true);
+    setTimeout(() => setFlash(false), 220);
     // 抓拍当前帧：Web 端下载 jpg（绑定的是 go2rtc 帧地址）
     if (typeof document !== 'undefined') {
       try {
@@ -228,29 +236,31 @@ export function CareScreen() {
     <>
       <PetSwitchHeader />
       <ScreenBody>
-        {/* 实时画面（绑定摄像头的帧流轮询） */}
+        {/* 实时画面：HLS 直播或旧版 JPEG 帧流 */}
         <View style={styles.live}>
           <View style={styles.camLabel}>
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          {frameUrl ? (
+          {frameUrl && (!isHlsStream || hlsPlaying) ? (
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
               <Text style={styles.liveBadgeText}>LIVE</Text>
             </View>
           ) : (
             <View style={styles.liveBadge}>
-              <Text style={styles.liveBadgeText}>未连接</Text>
+              <Text style={styles.liveBadgeText}>{frameUrl ? '连接中' : '未连接'}</Text>
             </View>
           )}
-          {frameUrl ? (
+          {frameUrl && isHlsStream && !fullscreen ? (
+            <CameraStream key={frameUrl} uri={frameUrl} style={styles.liveImg} fit="cover" onPlayingChange={setHlsPlaying} />
+          ) : frameUrl && !isHlsStream ? (
             <Image
               source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
               style={styles.liveImg}
               resizeMode="cover"
             />
-          ) : (
+          ) : !frameUrl ? (
             <View style={styles.liveCenter}>
               <Icon
                 name={talking ? 'mic' : 'camera'}
@@ -262,7 +272,7 @@ export function CareScreen() {
                 {talking ? '对讲中…' : '暂无摄像头，请在「我的」绑定'}
               </Text>
             </View>
-          )}
+          ) : null}
           {flash ? <View style={styles.flash} /> : null}
           <View style={styles.liveCtrl}>
             <CamBtn icon="volume" label="对讲" active={talking} onPress={onTalk} />
@@ -437,8 +447,10 @@ export function CareScreen() {
 
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
-        <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)}>
-          {frameUrl ? (
+        <View style={styles.fullscreen}>
+          {frameUrl && isHlsStream ? (
+            <CameraStream key={frameUrl} uri={frameUrl} style={styles.fullscreenImg} fit="contain" controls onPlayingChange={setHlsPlaying} />
+          ) : frameUrl ? (
             <Image
               source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
               style={styles.fullscreenImg}
@@ -450,8 +462,10 @@ export function CareScreen() {
               <Text style={styles.fullscreenHint}>未绑定摄像头</Text>
             </>
           )}
-          <Text style={styles.fullscreenHint}>点击任意处退出全屏</Text>
-        </Pressable>
+          <TouchableOpacity style={styles.fullscreenClose} onPress={() => setFullscreen(false)}>
+            <Text style={styles.fullscreenCloseText}>退出全屏</Text>
+          </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* 全部告警 */}
@@ -725,6 +739,8 @@ const styles = StyleSheet.create({
   },
   fullscreenImg: { width: '96%', height: '88%' },
   fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
+  fullscreenClose: { position: 'absolute', top: 40, right: 16, padding: 10, backgroundColor: 'rgba(0,0,0,.6)', borderRadius: 8 },
+  fullscreenCloseText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 
   statusStrip: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   statusEmWrap: {

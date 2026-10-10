@@ -682,7 +682,7 @@ export function MeScreen() {
               label={devType === 'camera' ? '播放地址' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder={devType === 'camera' ? 'http://IP:1984/api/frame.jpeg?src=流名' : '如 959586686（探针脚本可查）'}
+              placeholder={devType === 'camera' ? '如 http://IP:8080/live/test.m3u8' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>
