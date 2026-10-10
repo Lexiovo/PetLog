@@ -7,7 +7,25 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -r
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+
+# pip 源：构建环境可能不通 pypi.org（apt 通、PyPI 不通是常见内网限制）。
+# 依次尝试内网 Artifactory → 清华镜像 → 官方源，任一成功即止；
+# 也可在流水线用 --build-arg PIP_INDEX_URL=... 指定唯一源。
+ARG PIP_INDEX_URL=
+RUN set -eux; \
+    idxs=""; \
+    if [ -n "${PIP_INDEX_URL}" ]; then idxs="${PIP_INDEX_URL}"; fi; \
+    idxs="${idxs} https://pkgs.d.xiaomi.net/artifactory/api/pypi/pypi-virtual/simple https://pypi.tuna.tsinghua.edu.cn/simple https://pypi.org/simple"; \
+    for idx in ${idxs}; do \
+      echo ">>> pip install via ${idx}"; \
+      if pip install --no-cache-dir --retries 3 --timeout 30 -i "${idx}" -r requirements.txt; then \
+        echo ">>> pip install OK: ${idx}"; \
+        exit 0; \
+      fi; \
+      echo ">>> pip install FAILED: ${idx}"; \
+    done; \
+    echo ">>> all pip indices failed"; \
+    exit 1
 
 COPY app ./app
 

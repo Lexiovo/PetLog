@@ -1,0 +1,19 @@
+# 构建上下文白名单外的一切都不进镜像/构建 pod
+# ⚠️ .env 含密钥（米家/MiMo/SMTP/飞书），绝不能进构建上下文
+.env
+.env.*
+!.env.example
+
+# 登录 token 落盘、SQLite 库
+.mi.token
+*.db
+
+# 测试与缓存（镜像里不跑测试）
+tests/
+.pytest_cache/
+__pycache__/
+*.pyc
+
+# 一天素材之外的本地视频/输出（体积大，运行时挂载）
+output/
+videos/test*.mp4
