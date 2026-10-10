@@ -11,7 +11,6 @@ from ..models import (
     HealthProfile,
     HealthRecord,
     Pet,
-    PetSootheActive,
     TimelineEvent,
     WeightEntry,
 )
@@ -75,7 +74,6 @@ def create_pet(
             custom=False,
             sort_order=i,
         ))
-    db.add(PetSootheActive(pet_id=p.id, option_id=None))
     db.commit()
     return pet_out(p)
 
@@ -109,7 +107,7 @@ def delete_pet(
     p = get_owned_pet(db, user, pet_id)
     # 关联数据一并清理（先子后父）
     for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
-                  Alert, TimelineEvent, CareStatus, PetSootheActive):
+                  Alert, TimelineEvent, CareStatus):
         db.query(model).filter_by(pet_id=pet_id).delete()
     db.delete(p)
     db.commit()

@@ -250,29 +250,30 @@ class CareStatus(Base):
     updated_at: Mapped[str] = mapped_column(String(40))  # ISO
 
 
-class SootheOption(Base):
-    __tablename__ = "soothe_options"
-
-    id: Mapped[str] = mapped_column(String(40), primary_key=True)
-    emoji: Mapped[str] = mapped_column(String(10))
-    label: Mapped[str] = mapped_column(String(40))
-
-
-class PetSootheActive(Base):
-    __tablename__ = "pet_soothe_active"
-
-    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), primary_key=True)
-    option_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
-
-
 class Environment(Base):
-    """全局环境单例行（id 固定为 'default'）。"""
+    """全局环境单例行（id 固定为 'default'）。
+    temp_c/humidity 仅在真实传感器读取后写入，无设备时为 null（不写死演示值）。"""
 
     __tablename__ = "environment"
 
     id: Mapped[str] = mapped_column(String(20), primary_key=True, default="default")
-    temp_c: Mapped[float] = mapped_column(Float, default=27.5)
-    humidity: Mapped[float] = mapped_column(Float, default=55)
+    temp_c: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    humidity: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
     note: Mapped[str] = mapped_column(String(200), default="")
-    ac_on: Mapped[bool] = mapped_column(Boolean, default=True)
+    ac_on: Mapped[bool] = mapped_column(Boolean, default=False)
     purifier_on: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class Notification(Base):
+    """App 内消息中心收件箱（推送落库；飞书 webhook 等外部推送另发）。"""
+
+    __tablename__ = "notifications"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("ntf"))
+    user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
+    title: Mapped[str] = mapped_column(String(120))
+    desc: Mapped[str] = mapped_column(String(300), default="")
+    tone: Mapped[str] = mapped_column(String(20), default="brand")  # brand | warn | accent
+    icon: Mapped[str] = mapped_column(String(20), default="bell")
+    read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(40))  # ISO

@@ -24,12 +24,6 @@ PRESET_MODULES = [
     {"id": "export", "emoji": "📤", "title": "一键导出", "detail": "就医 / 寄养调取"},
 ]
 
-SOOTHE_OPTIONS = [
-    {"id": "music", "emoji": "🎵", "label": "安抚音乐"},
-    {"id": "peer", "emoji": "🐾", "label": "同类叫声"},
-    {"id": "owner", "emoji": "🗣️", "label": "主人语音"},
-]
-
 PETS = [
     {"id": "cola", "name": "可乐", "species": "cat", "breed": "英国短毛猫", "sex": "male",
      "age_years": 3, "weight_kg": 4.2, "avatar": "🐱", "neutered": True, "user_id": "usr_demo"},
@@ -107,7 +101,7 @@ STATUS = {
 
 ALERTS = {
     "cola": [
-        {"id": "a1", "level": "danger", "icon": "⚠️", "title": "检测到持续吠叫", "desc": "建议远程安抚，或查看回放片段", "time": "10:23"},
+        {"id": "a1", "level": "danger", "icon": "⚠️", "title": "检测到持续吠叫", "desc": "建议查看回放片段，确认是否异常", "time": "10:23"},
         {"id": "a2", "level": "warn", "icon": "🍽️", "title": "长时间未进食", "desc": "已 6 小时未检测到进食行为", "time": "08:15"},
     ],
     "doudou": [
@@ -168,11 +162,16 @@ def seed_if_empty(db: Session) -> None:
     now_iso = datetime.now().isoformat()
     now_hm = (datetime.now() - timedelta(minutes=1)).strftime("%H:%M")
 
-    for opt in SOOTHE_OPTIONS:
-        db.add(models.SootheOption(**opt))
+    db.add(models.Environment(id="default", note="真实设备读数 · 米家云接入", ac_on=False))
 
-    db.add(models.Environment(id="default", temp_c=27.5, humidity=55,
-                              note="AI 体感判断联动空调 · 米家云真实控制", ac_on=True))
+    # 测试账号绑定真实米家设备（演示用；did 来自米家云探针）
+    for dev in [
+        {"provider": "xiaomi", "provider_device_id": "2056579789", "device_type": "ac_partner",
+         "display_name": "空调插座", "owner_user_id": "usr_demo"},
+        {"provider": "xiaomi", "provider_device_id": "959586686", "device_type": "purifier",
+         "display_name": "米家全效空气净化器 Ultra", "owner_user_id": "usr_demo"},
+    ]:
+        db.add(models.Device(created_at=now_iso, **dev))
 
     for p in PETS:
         db.add(models.Pet(**p))
@@ -192,7 +191,6 @@ def seed_if_empty(db: Session) -> None:
         for t in TIMELINE[p["id"]]:
             db.add(models.TimelineEvent(pet_id=p["id"],
                                         date=datetime.now().date().isoformat(), **t))
-        db.add(models.PetSootheActive(pet_id=p["id"], option_id="music" if p["id"] == "cola" else None))
 
     db.commit()
     _ = now_hm  # 时间线种子用固定 HH:mm，与前端 data.ts 一致

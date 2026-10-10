@@ -34,20 +34,11 @@ def test_timeline_sorted_desc(client, demo_headers):
     assert tl2[0]["act"] == "饮水"
 
 
-def test_soothe_options_and_trigger(client, demo_headers):
-    opts = client.get("/api/soothe-options", params={"petId": "cola"}, headers=demo_headers).json()
-    assert len(opts) == 3
-    active = [o for o in opts if o["active"]]
-    assert active and active[0]["id"] == "music"  # 种子里 cola 当前选 music
-    res = client.post("/api/pets/cola/soothe", json={"optionId": "owner"}, headers=demo_headers)
-    assert res.status_code == 200
-    opts2 = client.get("/api/soothe-options", params={"petId": "cola"}, headers=demo_headers).json()
-    assert next(o for o in opts2 if o["active"])["id"] == "owner"
-
-
 def test_environment_and_ac_toggle(client, demo_headers):
     env = client.get("/api/environment", headers=demo_headers).json()
-    assert env["tempC"] == 27.5 and env["acOn"] is True
+    # 未配米家云/无传感器 → 温湿度为 null（不写死演示值）
+    assert env["tempC"] is None and env["humidity"] is None
+    assert env["acOn"] is False  # 默认关闭
     res = client.post("/api/environment/ac", json={"on": False}, headers=demo_headers)
     assert res.json()["acOn"] is False
     assert client.get("/api/environment", headers=demo_headers).json()["acOn"] is False

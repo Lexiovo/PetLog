@@ -1,4 +1,4 @@
-"""看护模块接口：状态 / 告警 / 时间线 / 安抚 / 环境 / 空调开关 / AI 联动。
+"""看护模块接口：状态 / 告警 / 时间线 / 环境 / 空调开关 / AI 联动。
 摄像头流不在本模块（归 go2rtc 链路）；行为状态数据源后续接识别模型，先落库读库。
 空调控制：配置米家云凭证后走真实 MIoT 云接口（米家 App 可同步看到状态变化）；
 未配置时回退本地状态存储（mock 演示）。
@@ -19,8 +19,6 @@ from ..models import (
     Device,
     Environment,
     Pet,
-    PetSootheActive,
-    SootheOption,
     TimelineEvent,
 )
 from ..schemas import (
@@ -34,9 +32,6 @@ from ..schemas import (
     PetStatusOut,
     PurifierToggleIn,
     PurifierToggleOut,
-    SootheIn,
-    SootheOptionOut,
-    SootheResultOut,
     TimelineEventIn,
     TimelineEventOut,
 )
@@ -141,36 +136,6 @@ def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_d
     )
 
 
-# ---------------------------------------------------------------- 安抚
-@router.get("/soothe-options", response_model=list[SootheOptionOut])
-def soothe_options(petId: str, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    """query 参数 petId：active 取该宠物的持久化选择（归属校验）。"""
-    get_owned_pet(db, user, petId)
-    active_row = db.get(PetSootheActive, petId)
-    active_id = active_row.option_id if active_row else None
-    opts = db.query(SootheOption).order_by(SootheOption.id).all()
-    return [
-        SootheOptionOut(id=o.id, emoji=o.emoji, label=o.label, active=(o.id == active_id))
-        for o in opts
-    ]
-
-
-@router.post("/pets/{pet_id}/soothe", response_model=SootheResultOut)
-def trigger_soothe(pet_id: str, body: SootheIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    option_id = body.option_id
-    if not option_id or db.get(SootheOption, option_id) is None:
-        raise HTTPException(404, "soothe option not found")
-    get_owned_pet(db, user, pet_id)
-    row = db.get(PetSootheActive, pet_id)
-    if row is None:
-        row = PetSootheActive(pet_id=pet_id, option_id=option_id)
-        db.add(row)
-    else:
-        row.option_id = option_id
-    db.commit()
-    return SootheResultOut(ok=True, optionId=option_id)
-
-
 # ---------------------------------------------------------------- 环境 / 空调
 def _env(db: Session) -> Environment:
     env = db.get(Environment, "default")
@@ -182,12 +147,56 @@ def _env(db: Session) -> Environment:
 
 
 @router.get("/environment", response_model=EnvironmentOut)
-def get_environment(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    """全局演示家庭环境（设备级隔离待 devices 表落地，见表结构文档第二批）。"""
+async def get_environment(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
+    """家庭环境读数（真实设备优先）。
+    - 温湿度：米家传感器/净化器 → 真实读数；未配置则 null
+    - 空气质量：米家空气净化器 → 真实读数；未配置则 null
+    - 开关状态：本地记录（控制走 /environment/ac|purifier 真实下发）
+    不再写死演示数据。
+    """
     env = _env(db)
+    temp: float | None = None
+    humidity: float | None = None
+    air_quality = None
+
+    # 1. 温湿度：用户绑定的 sensor 设备优先，其次全局配置
+    sensor_did = settings.XIAOMI_SENSOR_DID
+    bound_sensor = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="sensor")
+        .first()
+    )
+    if bound_sensor:
+        sensor_did = bound_sensor.provider_device_id
+    if xiaomi_cloud.is_configured() and sensor_did:
+        try:
+            sensor = await xiaomi_cloud.read_sensor(sensor_did)
+            if sensor:
+                temp, humidity = sensor[0], sensor[1]
+        except Exception:
+            pass  # 读取失败不阻断，字段保持 null
+
+    # 2. 空气质量：用户绑定的 purifier 设备优先，其次全局配置
+    purifier_did = settings.XIAOMI_PURIFIER_DID
+    bound_purifier = (
+        db.query(Device)
+        .filter_by(owner_user_id=user.id, device_type="purifier")
+        .first()
+    )
+    if bound_purifier:
+        purifier_did = bound_purifier.provider_device_id
+    if xiaomi_cloud.is_configured() and purifier_did:
+        try:
+            air = await xiaomi_cloud.read_air(purifier_did)
+            if air:
+                air_quality = AirQualityOut(**air)
+        except Exception:
+            pass
+
     return EnvironmentOut(
-        tempC=env.temp_c, humidity=env.humidity, note=env.note,
+        tempC=temp, humidity=humidity, note=env.note,
         acOn=env.ac_on, purifierOn=env.purifier_on,
+        airQuality=air_quality,
     )
 
 
@@ -235,7 +244,7 @@ async def climate_auto(
     user: models.User = Depends(auth.get_current_user),
 ):
     """
-    AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入/库存温度）
+    AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入值）
     → AI/规则判断 → 需要时通过米家云真实开关空调。
     受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
@@ -245,11 +254,10 @@ async def climate_auto(
     quota.ensure_available(db, user_key, "climate", is_test)
 
     env = _env(db)
-    temp = env.temp_c
-    humidity = env.humidity
+    temp: float | None = None
+    humidity: float | None = None
 
-    # 1. 温湿度来源（口径：小米温湿度计）：用户绑定的 sensor 设备优先，
-    #    其次全局演示传感器，再次请求体（App 手填），最后库存
+    # 1. 温湿度来源：用户绑定的 sensor 设备优先，其次全局配置，再次请求体
     sensor_did = settings.XIAOMI_SENSOR_DID
     bound_sensor = (
         db.query(Device)
@@ -269,6 +277,15 @@ async def climate_auto(
         temp = body.temp_c
         if body.humidity is not None:
             humidity = body.humidity
+
+    # 无温湿度读数时无法判断，直接返回现状（不写死假温度）
+    if temp is None:
+        return ClimateAutoOut(
+            tempC=None, humidity=humidity,
+            decision=env.ac_on, acOn=env.ac_on,
+            control="none",
+            detail="未获取到温湿度读数（未绑定传感器且未传入室温），无法判断",
+        )
 
     # 2. AI / 规则判断（默认规则；CLIMATE_AI=deepseek 时走 LLM，失败自动回退规则）
     pet_name = "宠物"

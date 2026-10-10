@@ -220,12 +220,12 @@ def delete_me(
     from ..models import (
         AiHistoryItem, AiUsage, Alert, CareStatus, Device, Feedback,
         HealthModule, HealthProfile, HealthRecord, Pet, PetDeviceBinding,
-        PetSootheActive, TimelineEvent, WeightEntry,
+        TimelineEvent, WeightEntry,
     )
     pet_ids = [p.id for p in db.query(Pet).filter_by(user_id=user.id).all()]
     for pid in pet_ids:
         for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
-                      AiHistoryItem, Alert, TimelineEvent, CareStatus, PetSootheActive):
+                      AiHistoryItem, Alert, TimelineEvent, CareStatus):
             db.query(model).filter_by(pet_id=pid).delete()
         db.query(PetDeviceBinding).filter_by(pet_id=pid).delete()
         db.query(Pet).filter_by(id=pid).delete()

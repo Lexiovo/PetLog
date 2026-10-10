@@ -219,22 +219,6 @@ class VlogGenerateOut(CamelModel):
     vlog: dict = {}
 
 
-class SootheOptionOut(CamelModel):
-    id: str
-    emoji: str
-    label: str
-    active: bool
-
-
-class SootheIn(CamelModel):
-    option_id: str = Field(alias="optionId")
-
-
-class SootheResultOut(CamelModel):
-    ok: bool = True
-    option_id: str = Field(alias="optionId")
-
-
 class AirQualityOut(CamelModel):
     """空气质量（米家空气净化器读数，无设备时字段为 null）。"""
     pm25: Optional[float] = None
@@ -245,9 +229,10 @@ class AirQualityOut(CamelModel):
 
 
 class EnvironmentOut(CamelModel):
-    temp_c: float = Field(alias="tempC")
-    humidity: float
-    note: str
+    """环境读数；未绑定设备/未配米家云时 tempC/humidity/airQuality 为 null。"""
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
+    humidity: Optional[float] = None
+    note: str = ""
     ac_on: bool = Field(alias="acOn")
     air_quality: Optional[AirQualityOut] = Field(default=None, alias="airQuality")
     purifier_on: bool = Field(default=False, alias="purifierOn")
@@ -338,7 +323,7 @@ class ClimateAutoIn(CamelModel):
 
 
 class ClimateAutoOut(CamelModel):
-    temp_c: float = Field(alias="tempC")
+    temp_c: Optional[float] = Field(default=None, alias="tempC")
     humidity: Optional[float] = None
     decision: bool  # AI/规则判断：是否应开空调
     ac_on: bool = Field(alias="acOn")  # 执行后的空调状态
