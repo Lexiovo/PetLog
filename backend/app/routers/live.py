@@ -9,7 +9,8 @@ from fastapi.responses import StreamingResponse
 
 router = APIRouter()
 
-SRS_HTTP = "http://" + "10" + "." + "7" + "." + "183" + "." + "6" + ":8080"
+# SRS 的 http_server（云服务器，注意 IP 可能变化）
+SRS_HTTP = "http://" + "192.168.1.100" + ":8080"
 
 
 @router.get("/live/{path:path}")

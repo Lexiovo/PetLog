@@ -71,8 +71,9 @@ export function CareScreen() {
   const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
   const streamName = cameraDevice?.providerDeviceId ?? null;
-  // HLS 视频流地址（经后端 /live 代理转发 SRS，解决浏览器跨域 CORS）
-  const hlsUrl = streamName ? `http://localhost:8000/live/${streamName}.m3u8` : null;
+  // HLS 视频流地址（走域名，部署后远程可看；本机调试可配 EXPO_PUBLIC_STREAM_BASE_URL 覆盖）
+  const streamBase = process.env.EXPO_PUBLIC_STREAM_BASE_URL ?? 'http://staging-petlog-api.srv';
+  const hlsUrl = streamName ? `${streamBase}/live/${streamName}.m3u8` : null;
 
   const [busyId, setBusyId] = useState<string | null>(null);
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
@@ -336,8 +337,14 @@ export function CareScreen() {
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
         <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)}>
-          <Text style={styles.fullscreenEm}>🎥</Text>
-          <Text style={styles.fullscreenHint}>全屏实时画面（Mock）· 点击任意处退出</Text>
+          {hlsUrl ? (
+            <HlsPlayer src={hlsUrl} style={styles.fullscreenVideo} />
+          ) : (
+            <>
+              <Text style={styles.fullscreenEm}>🎥</Text>
+              <Text style={styles.fullscreenHint}>暂无摄像头画面 · 点击任意处退出</Text>
+            </>
+          )}
         </Pressable>
       </Modal>
 
@@ -522,6 +529,7 @@ const styles = StyleSheet.create({
   liveCtrlText: { color: '#fff', fontSize: 12 },
 
   fullscreen: { flex: 1, backgroundColor: '#12151C', alignItems: 'center', justifyContent: 'center' },
+  fullscreenVideo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   fullscreenEm: { fontSize: 72, opacity: 0.85 },
   fullscreenHint: { color: '#fff', fontSize: 13, marginTop: 12, opacity: 0.7 },
 
