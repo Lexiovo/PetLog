@@ -56,9 +56,11 @@ class Device(Base):
     owner_user_id: Mapped[str] = mapped_column(String(40), ForeignKey("users.id"), index=True)
     provider: Mapped[str] = mapped_column(String(20), default="xiaomi")  # xiaomi | rtsp | generic
     provider_device_id: Mapped[str] = mapped_column(String(80))
-    device_type: Mapped[str] = mapped_column(String(20))  # camera | ac_partner | sensor
+    device_type: Mapped[str] = mapped_column(String(20))  # camera | ac_partner | sensor | purifier
     display_name: Mapped[str] = mapped_column(String(80), default="")
     created_at: Mapped[str] = mapped_column(String(40))  # ISO
+    # 米家 model（如 xiaomi.airp.ua3）：siid/piid 按 model 自动映射，缺了会用默认属性
+    model: Mapped[str] = mapped_column(String(60), default="")
 
 
 class PetDeviceBinding(Base):
@@ -277,3 +279,25 @@ class Notification(Base):
     icon: Mapped[str] = mapped_column(String(20), default="bell")
     read: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[str] = mapped_column(String(40))  # ISO
+
+
+class MiAccountBinding(Base):
+    """用户的小米账号绑定（按用户隔离，一个用户一行）。
+
+    ⚠️ 只存 miservice 的 token，**不存米家密码** —— 密码仅在登录请求时使用，
+    登录成功即丢弃；token 过期后需重新登录（可能再次触发小米短信风控）。
+    """
+
+    __tablename__ = "mi_account_bindings"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("mia"))
+    user_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("users.id"), unique=True, index=True
+    )
+    mi_username: Mapped[str] = mapped_column(String(80))  # 小米账号（手机号/邮箱）
+    token_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # miservice token dict
+    # pending 等待登录 | otp_pending 等验证码 | active 可用 | expired 需重登
+    status: Mapped[str] = mapped_column(String(20), default="pending")
+    bound_at: Mapped[str] = mapped_column(String(40))  # ISO
+    last_login_at: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    device_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # device_list 快照

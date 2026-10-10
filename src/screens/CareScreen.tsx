@@ -67,6 +67,8 @@ export function CareScreen() {
   const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const env = useAsync(() => api.getEnvironment(), [dataVersion]);
+  const miAccount = useAsync(() => api.getMiAccount(), [dataVersion]);
+  const miBound = miAccount.data?.bound === true;
 
   // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
   const devices = useAsync(() => api.getDevices(), [dataVersion]);
@@ -122,6 +124,8 @@ export function CareScreen() {
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
+  // 未绑定米家账号时禁用开关（点了只会 403）
+  const controlDisabled = !miBound;
 
   async function onToggleAc() {
     const next = !acValue;
@@ -350,7 +354,9 @@ export function CareScreen() {
           <View style={{ flex: 1 }}>
             {env.data ? (
               <>
-                {env.data.tempC != null || env.data.humidity != null ? (
+                {!miBound ? (
+                  <Text style={styles.envTitle}>未绑定米家账号</Text>
+                ) : env.data.tempC != null || env.data.humidity != null ? (
                   <Text style={styles.envTitle}>
                     {env.data.tempC != null ? `客厅 ${env.data.tempC}℃` : '客厅 —'}
                     {env.data.humidity != null ? ` · 湿度 ${env.data.humidity}%` : ''}
@@ -358,6 +364,9 @@ export function CareScreen() {
                 ) : (
                   <Text style={styles.envTitle}>未连接温湿度设备</Text>
                 )}
+                {!miBound ? (
+                  <Text style={styles.envSub}>请到「我的 → 米家账号」登录你的小米账号</Text>
+                ) : null}
                 {env.data.airQuality ? (
                   <View style={styles.airRow}>
                     <Icon name="wind" size={12} color={colors.brandDeep} strokeWidth={2} />
@@ -392,7 +401,7 @@ export function CareScreen() {
               </TouchableOpacity>
             </View>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc} disabled={controlDisabled}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, acValue ? styles.knobOn : styles.knobOff]} />
             </View>
@@ -406,9 +415,11 @@ export function CareScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.envTitle}>空气净化器</Text>
-            <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
+            <Text style={styles.envSub}>
+              {!miBound ? '未绑定米家账号' : purifierValue ? '运行中' : '已关闭'}
+            </Text>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier} disabled={controlDisabled}>
             <View style={[styles.switch, purifierValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, purifierValue ? styles.knobOn : styles.knobOff]} />
             </View>

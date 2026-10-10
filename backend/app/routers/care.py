@@ -1,7 +1,7 @@
 """看护模块接口：状态 / 告警 / 时间线 / 环境 / 空调开关 / AI 联动。
 摄像头流不在本模块（归 go2rtc 链路）；行为状态数据源后续接识别模型，先落库读库。
-空调控制：配置米家云凭证后走真实 MIoT 云接口（米家 App 可同步看到状态变化）；
-未配置时回退本地状态存储（mock 演示）。
+空调/净化器控制走「当前用户绑定的米家账号」真实 MIoT 云接口（米家 App 可同步看到状态）；
+未绑定米家账号时返回空态，不写死演示数据、不走全局兜底。
 """
 from datetime import datetime
 
@@ -11,13 +11,11 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from .. import auth, models
-from ..services import quota
-from ..services.quota import is_test_email
+from ..services import mi_client, quota
 from ..models import (
     Alert,
     CareStatus,
     Device,
-    Environment,
     Pet,
     TimelineEvent,
 )
@@ -142,86 +140,116 @@ def add_timeline(pet_id: str, body: TimelineEventIn, db: Session = Depends(get_d
 
 
 # ---------------------------------------------------------------- 环境 / 空调
-def _env(db: Session) -> Environment:
-    env = db.get(Environment, "default")
-    if env is None:
-        env = Environment(id="default")
-        db.add(env)
-        db.commit()
-    return env
+# 全部走「当前用户绑定的米家账号」，无绑定 → 空态（不写死演示数据、不走全局兜底）。
+# 开关状态实时读设备（miot_get_prop），不用本地记录 —— 展示的就是真实状态。
+_ENV_CACHE_TTL = 30.0  # 秒：环境读数进程内缓存，避免看护页频繁打云接口/触发风控
+_env_cache: dict[str, tuple[float, dict]] = {}
+
+
+def _user_device(db: Session, user_id: str, device_type: str) -> Device | None:
+    return (
+        db.query(Device)
+        .filter_by(owner_user_id=user_id, device_type=device_type)
+        .first()
+    )
+
+
+def _require_ac_control(db: Session, user: models.User) -> None:
+    """空调控制权限：必须已绑定米家账号且有 ac_partner 设备（无测试账号特判）。"""
+    from ..models import MiAccountBinding
+
+    row = db.query(MiAccountBinding).filter_by(user_id=user.id).first()
+    if row is None or row.status != "active":
+        raise HTTPException(
+            403, "还没有绑定米家账号：请到「我的 → 米家账号」登录你的小米账号。"
+        )
+    if _user_device(db, user.id, "ac_partner") is None:
+        raise HTTPException(
+            403, "米家账号下没有空调伴侣：请在米家 App 确认设备在线，或到「我的 → 米家账号」重新同步设备。"
+        )
+
+
+async def _read_environment_live(db: Session, user: models.User) -> dict:
+    """读当前用户的真实环境（传感器 / 空气质量 / 开关状态）。失败字段为 None，不抛错。"""
+    out = {"tempC": None, "humidity": None, "airQuality": None,
+           "acOn": None, "purifierOn": None, "note": ""}
+    try:
+        cli = await mi_client.get_client(user.id)
+    except (mi_client.MiNotBound, mi_client.MiAuthExpired):
+        out["note"] = "未绑定米家账号，环境与设备控制需先登录"
+        return out
+
+    # 传感器：优先用户绑的 sensor，其次净化器（自带温湿度）
+    sensor = _user_device(db, user.id, "sensor")
+    sensor_did = sensor.provider_device_id if sensor else ""
+    sensor_model = sensor.model if sensor else ""
+    if not sensor_did:
+        pur = _user_device(db, user.id, "purifier")
+        if pur is not None:
+            sensor_did, sensor_model = pur.provider_device_id, pur.model
+    if sensor_did:
+        try:
+            reading = await xiaomi_cloud.read_sensor(cli.service, sensor_did, sensor_model)
+            if reading:
+                out["tempC"], out["humidity"] = reading[0], reading[1]
+        except Exception:  # noqa: BLE001
+            pass
+
+    purifier = _user_device(db, user.id, "purifier")
+    if purifier is not None:
+        try:
+            air = await xiaomi_cloud.read_air(cli.service, purifier.provider_device_id, purifier.model)
+            if air:
+                out["airQuality"] = air
+        except Exception:  # noqa: BLE001
+            pass
+
+    # 开关状态：实时读设备
+    ac = _user_device(db, user.id, "ac_partner")
+    if ac is not None:
+        out["acOn"] = await xiaomi_cloud.get_power(cli.service, ac.provider_device_id)
+    if purifier is not None:
+        out["purifierOn"] = await xiaomi_cloud.get_power(cli.service, purifier.provider_device_id)
+    return out
 
 
 @router.get("/environment", response_model=EnvironmentOut)
 async def get_environment(db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    """家庭环境读数（真实设备优先）。
-    - 温湿度：米家传感器/净化器 → 真实读数；未配置则 null
-    - 空气质量：米家空气净化器 → 真实读数；未配置则 null
-    - 开关状态：本地记录（控制走 /environment/ac|purifier 真实下发）
-    不再写死演示数据。
-    """
-    env = _env(db)
-    temp: float | None = None
-    humidity: float | None = None
-    air_quality = None
+    """当前用户家庭环境读数（真实设备）。
+    未绑定米家账号 / 无对应设备时字段为 null —— 不写死演示数据。"""
+    import time as _time
 
-    # 1. 温湿度：用户绑定的 sensor 设备优先，其次全局配置
-    sensor_did = settings.XIAOMI_SENSOR_DID
-    bound_sensor = (
-        db.query(Device)
-        .filter_by(owner_user_id=user.id, device_type="sensor")
-        .first()
-    )
-    if bound_sensor:
-        sensor_did = bound_sensor.provider_device_id
-    if xiaomi_cloud.is_configured() and sensor_did:
-        try:
-            sensor = await xiaomi_cloud.read_sensor(sensor_did)
-            if sensor:
-                temp, humidity = sensor[0], sensor[1]
-        except Exception:
-            pass  # 读取失败不阻断，字段保持 null
+    cached = _env_cache.get(user.id)
+    if cached and _time.time() - cached[0] < _ENV_CACHE_TTL:
+        return EnvironmentOut(**cached[1])
 
-    # 2. 空气质量：用户绑定的 purifier 设备优先，其次全局配置
-    purifier_did = settings.XIAOMI_PURIFIER_DID
-    bound_purifier = (
-        db.query(Device)
-        .filter_by(owner_user_id=user.id, device_type="purifier")
-        .first()
-    )
-    if bound_purifier:
-        purifier_did = bound_purifier.provider_device_id
-    if xiaomi_cloud.is_configured() and purifier_did:
-        try:
-            air = await xiaomi_cloud.read_air(purifier_did)
-            if air:
-                air_quality = AirQualityOut(**air)
-        except Exception:
-            pass
-
-    return EnvironmentOut(
-        tempC=temp, humidity=humidity, note=env.note,
-        acOn=env.ac_on, purifierOn=env.purifier_on,
-        airQuality=air_quality,
-    )
+    data = await _read_environment_live(db, user)
+    _env_cache[user.id] = (_time.time(), data)
+    return EnvironmentOut(**data)
 
 
 @router.post("/environment/ac", response_model=AcToggleOut)
 async def toggle_ac(body: AcToggleIn, db: Session = Depends(get_db), user: models.User = Depends(auth.get_current_user)):
-    """空调开关。配置米家云后控制真实设备（米家 App 同步可见）；否则本地 mock。"""
+    """空调开关：走当前用户绑定的米家账号真实下发（米家 App 同步可见）。"""
     _require_ac_control(db, user)
-    env = _env(db)
-    if xiaomi_cloud.is_configured():
-        try:
-            await xiaomi_cloud.set_ac_power(
-                body.on,
-                body.temp_c if (body.on and body.temp_c is not None) else (settings.CLIMATE_TARGET_TEMP if body.on else None),
-                body.mode,
-            )
-        except Exception as e:
-            raise HTTPException(502, f"米家云控制失败: {e}")
-    env.ac_on = body.on
-    db.commit()
-    return AcToggleOut(acOn=env.ac_on)
+    ac = _user_device(db, user.id, "ac_partner")
+    try:
+        cli = await mi_client.get_client(user.id)
+        await xiaomi_cloud.set_ac_power(
+            cli.service,
+            ac.provider_device_id,
+            body.on,
+            body.temp_c if (body.on and body.temp_c is not None) else (settings.CLIMATE_TARGET_TEMP if body.on else None),
+            body.mode,
+        )
+    except mi_client.MiNotBound as e:
+        raise HTTPException(403, str(e))
+    except mi_client.MiAuthExpired as e:
+        raise HTTPException(401, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"米家云控制失败: {e}")
+    _env_cache.pop(user.id, None)
+    return AcToggleOut(acOn=body.on)
 
 
 @router.post("/environment/purifier", response_model=PurifierToggleOut)
@@ -230,16 +258,26 @@ async def toggle_purifier(
     db: Session = Depends(get_db),
     user: models.User = Depends(auth.get_current_user),
 ):
-    """空气净化器开关。配置米家云后控制真实设备；否则本地 mock。"""
-    env = _env(db)
-    if xiaomi_cloud.is_configured() and settings.XIAOMI_PURIFIER_DID:
-        try:
-            await xiaomi_cloud.set_purifier_power(body.on)
-        except Exception as e:
-            raise HTTPException(502, f"米家云控制失败: {e}")
-    env.purifier_on = body.on
-    db.commit()
-    return PurifierToggleOut(purifierOn=env.purifier_on)
+    """空气净化器开关：走当前用户绑定的米家账号真实下发。"""
+    from ..models import MiAccountBinding
+
+    row = db.query(MiAccountBinding).filter_by(user_id=user.id).first()
+    if row is None or row.status != "active":
+        raise HTTPException(403, "还没有绑定米家账号：请到「我的 → 米家账号」登录你的小米账号。")
+    purifier = _user_device(db, user.id, "purifier")
+    if purifier is None:
+        raise HTTPException(403, "米家账号下没有空气净化器：请到「我的 → 米家账号」重新同步设备。")
+    try:
+        cli = await mi_client.get_client(user.id)
+        await xiaomi_cloud.set_purifier_power(cli.service, purifier.provider_device_id, body.on)
+    except mi_client.MiNotBound as e:
+        raise HTTPException(403, str(e))
+    except mi_client.MiAuthExpired as e:
+        raise HTTPException(401, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"米家云控制失败: {e}")
+    _env_cache.pop(user.id, None)
+    return PurifierToggleOut(purifierOn=body.on)
 
 
 @router.post("/environment/climate/auto", response_model=ClimateAutoOut)
@@ -249,70 +287,51 @@ async def climate_auto(
     user: models.User = Depends(auth.get_current_user),
 ):
     """
-    AI 联动巡检：读室温（真传感器 → 小米云；否则用前端传入值）
+    AI 联动巡检：读室温（用户绑定的传感器；否则用前端传入值）
     → AI/规则判断 → 需要时通过米家云真实开关空调。
     受每日配额保护；前端可在打开看护页时调用，也可由定时任务触发。
     """
     _require_ac_control(db, user)
-    # 配额：按登录账号计；超限 429。先查后记，执行失败不扣次
     user_key, is_test = quota.quota_of(user)
     quota.ensure_available(db, user_key, "climate", is_test)
 
-    env = _env(db)
-    temp: float | None = None
-    humidity: float | None = None
+    data = await _read_environment_live(db, user)
+    temp: float | None = data["tempC"]
+    humidity: float | None = data["humidity"]
 
-    # 1. 温湿度来源：用户绑定的 sensor 设备优先，其次全局配置，再次请求体
-    sensor_did = settings.XIAOMI_SENSOR_DID
-    bound_sensor = (
-        db.query(Device)
-        .filter_by(owner_user_id=user.id, device_type="sensor")
-        .first()
-    )
-    if bound_sensor:
-        sensor_did = bound_sensor.provider_device_id
-    if xiaomi_cloud.is_configured() and sensor_did:
-        try:
-            sensor = await xiaomi_cloud.read_sensor(sensor_did)
-            if sensor and sensor[0] is not None:
-                temp, humidity = sensor[0], sensor[1]
-        except Exception:
-            pass  # 传感器读取失败不阻断，回退下一级数据源
     if body and body.temp_c is not None:
         temp = body.temp_c
         if body.humidity is not None:
             humidity = body.humidity
 
-    # 无温湿度读数时无法判断，直接返回现状（不写死假温度）
     if temp is None:
         return ClimateAutoOut(
             tempC=None, humidity=humidity,
-            decision=env.ac_on, acOn=env.ac_on,
+            decision=bool(data["acOn"]), acOn=bool(data["acOn"]),
             control="none",
             detail="未获取到温湿度读数（未绑定传感器且未传入室温），无法判断",
         )
 
-    # 2. AI / 规则判断（默认规则；CLIMATE_AI=deepseek 时走 LLM，失败自动回退规则）
     pet_name = "宠物"
     pet = db.query(Pet).filter_by(user_id=user.id).order_by(Pet.id).first()
     if pet:
         pet_name = pet.name
     decision, target_temp, detail = await should_ac_be_on(temp, humidity, pet_name)
 
-    # 3. 执行：与手动开关同一条通道——米家云（或本地 mock）
-    control = "local-mock"
-    if decision != env.ac_on:
-        if xiaomi_cloud.is_configured():
-            try:
-                await xiaomi_cloud.set_ac_power(decision, target_temp if decision else None)
-                control = "xiaomi-cloud"
-            except Exception as e:
-                raise HTTPException(502, f"米家云控制失败: {e}")
-        env.ac_on = decision
-    elif xiaomi_cloud.is_configured():
-        control = "xiaomi-cloud"  # 状态已符合判断，虽未下发指令但链路是真实的
-    env.temp_c = temp
-    env.humidity = humidity if humidity is not None else env.humidity
+    ac = _user_device(db, user.id, "ac_partner")
+    current = bool(data["acOn"])
+    if decision != current:
+        try:
+            cli = await mi_client.get_client(user.id)
+            await xiaomi_cloud.set_ac_power(cli.service, ac.provider_device_id,
+                                            decision, target_temp if decision else None)
+        except mi_client.MiNotBound as e:
+            raise HTTPException(403, str(e))
+        except mi_client.MiAuthExpired as e:
+            raise HTTPException(401, str(e))
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(502, f"米家云控制失败: {e}")
+    _env_cache.pop(user.id, None)
     quota.record_usage(db, user_key, "climate")
     db.commit()
 
@@ -320,7 +339,7 @@ async def climate_auto(
         tempC=temp,
         humidity=humidity,
         decision=decision,
-        acOn=env.ac_on,
-        control=control,
+        acOn=decision,
+        control="xiaomi-cloud",
         detail=detail,
     )
