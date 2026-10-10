@@ -155,3 +155,45 @@ def test_cross_video_clips_do_not_collide():
     )
     assert len(clips) == 2
     assert clips[0]["video_path"] != clips[1]["video_path"]
+
+
+# ─── 集锦代表性（多样性 / 时段分散）───
+def test_selection_prefers_behavior_diversity():
+    """用户反馈：3 个相似早晨片段占坑、动作明显的没进——同类行为应让位给其他行为。"""
+    segs = [
+        seg(1, 0, 60, score=1, behavior="walking"),      # 0:00 走动
+        seg(2, 120, 180, score=1, behavior="walking"),   # 0:02 走动（同类第2个）
+        seg(3, 3600, 3660, score=1, behavior="walking"), # 1:00 走动（同类第3个，应让位）
+        seg(4, 7200, 7260, score=1, behavior="grooming"),# 2:00 理毛
+        seg(5, 10800, 10860, score=1, behavior="playing"), # 3:00 玩耍
+    ]
+    # 目标 21s = 3 片：多样性应让 grooming/playing 顶掉第 3 个 walking
+    clips = select_highlight_clips(segs, [], 20000, total_target_sec=21)
+    behaviors = sorted(c["behavior"] for c in clips)
+    assert "grooming" in behaviors and "playing" in behaviors
+    assert behaviors.count("walking") <= 2
+
+
+def test_selection_spreads_across_hours():
+    """同时段多候选时优先覆盖不同时段（一天时间线代表性）。"""
+    segs = [
+        seg(1, 8 * 3600, 8 * 3600 + 60, score=1),        # 8 点
+        seg(2, 8 * 3600 + 300, 8 * 3600 + 360, score=1), # 8 点
+        seg(3, 13 * 3600, 13 * 3600 + 60, score=1),      # 13 点
+        seg(4, 20 * 3600, 20 * 3600 + 60, score=1),      # 20 点
+    ]
+    for i, s in enumerate(segs):
+        s["id"] = f"seg_{i+1:04d}"
+    kps = [kp(s["start_sec"] + 30, segment_id=s["id"]) for s in segs]
+    clips = select_highlight_clips(segs, kps, 90000, clip_min_sec=5, clip_max_sec=5)
+    hours = {int(c["start"] // 3600) for c in clips}
+    assert len(hours) >= 3  # 至少覆盖 3 个小时段
+
+
+def test_selection_prefers_higher_energy_at_same_score():
+    s_low = seg(1, 0, 60, score=1, energy=0.1)
+    s_high = seg(2, 3600, 3660, score=1, energy=0.9)
+    clips = select_highlight_clips([s_low, s_high], [], 20000, clip_min_sec=5, clip_max_sec=5,
+                                   total_target_sec=5)
+    assert len(clips) == 1
+    assert clips[0]["start"] >= 3600  # 高能段（1 点钟那个）优先

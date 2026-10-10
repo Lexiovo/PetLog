@@ -9,7 +9,6 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useVideoPlayer, VideoView } from 'expo-video';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
@@ -26,9 +25,6 @@ import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
 import { Alert, BehaviorAnalysis, BehaviorType, TimelineEvent } from '../mock/types';
-
-// 测试视频（打包进 APK 的素材）
-const TEST_VIDEO = require('../../assets/test_video.mp4');
 
 function timeAgo(iso: string): string {
   const mins = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -98,13 +94,6 @@ export function CareScreen() {
   // AI 行为分析
   const [analysis, setAnalysis] = useState<BehaviorAnalysis | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
-
-  // 视频播放器（expo-video）
-  const player = useVideoPlayer(TEST_VIDEO, (p) => {
-    p.loop = true;
-    p.muted = true;
-    p.play();
-  });
 
   /** 触发 AI 行为分析（后台任务 + 轮询；结果落库，时间线/告警区直接展示） */
   async function onAnalyze() {
@@ -250,14 +239,8 @@ export function CareScreen() {
     <>
       <PetSwitchHeader />
       <ScreenBody>
-        {/* 实时画面（测试视频） */}
+        {/* 实时画面（绑定摄像头的帧流轮询） */}
         <View style={styles.live}>
-          <VideoView
-            style={StyleSheet.absoluteFill}
-            player={player}
-            contentFit="cover"
-            nativeControls={false}
-          />
           <View style={styles.camLabel}>
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>

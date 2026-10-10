@@ -9,6 +9,7 @@ behavior → BehaviorType 映射是有损的（drink/toilet 只能手动补记�
 重分析按 (pet_id, day, source='ai') 替换式更新，手动行（manual）不动。
 """
 import logging
+import re
 from datetime import date as date_cls, datetime
 
 from sqlalchemy.orm import Session
@@ -109,17 +110,24 @@ def map_behavior(behavior: str, description: str = "") -> tuple[str, str, str]:
     return type_, icon, BEHAVIOR_ZH[b]
 
 
-def build_act(seg: dict, start_hhmm: str, end_hhmm: str) -> str:
-    """时间线 act 文案（≤120 字）：长段给区间，短段给描述。"""
+_TIME_IN_TEXT_RE = re.compile(r"\d{1,2}[:：]\d{2}")
+
+
+def build_act(seg: dict, start_hhmm: str = "", end_hhmm: str = "") -> str:
+    """时间线 act 文案（≤120 字）：行为 + 精简描述/时长。
+
+    ⚠️ 绝不带 HH:mm —— 时间线 UI 的时间列已展示，再写进描述就是重复
+    （用户反馈的「休息 · 11:11」问题）；模型偶尔夹带的时间字样也顺手剔除。
+    """
     zh = BEHAVIOR_ZH.get(seg.get("behavior", ""), "活动")
+    desc = _TIME_IN_TEXT_RE.sub("", (seg.get("description") or "")).strip(" ·•，,、:：")
     dur = seg.get("duration_sec", 0)
-    if dur >= 120:
-        text = f"{zh} · {start_hhmm}-{end_hhmm} · {max(1, int(dur // 60))}分"
+    if desc:
+        text = f"{zh} · {desc}" if len(desc) <= 20 else f"{zh} · {desc[:18]}…"
+    elif dur >= 120:
+        text = f"{zh} · 约{max(1, int(dur // 60))}分"
     else:
-        text = f"{zh} · {start_hhmm}"
-    desc = (seg.get("description") or "").strip()
-    if desc and dur < 120:
-        text = f"{zh} · {desc}" if len(desc) <= 80 else f"{zh} · {desc[:77]}..."
+        text = zh
     return text[:120]
 
 
