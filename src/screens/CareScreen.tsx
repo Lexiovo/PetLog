@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import HlsPlayer from '../components/HlsPlayer';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
@@ -21,6 +22,7 @@ import { useToast } from '../components/Toast';
 import { Icon, IconName } from '../components/Icon';
 import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
+import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
@@ -61,24 +63,23 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 
 export function CareScreen() {
   const { currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
+  const { ready } = useAuth();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
   const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
-  const env = useAsync(() => api.getEnvironment(), [dataVersion]);
+  // ready 后才请求：避免 token 未恢复时 401，导致环境/设备数据加载失败
+  const env = useAsync(() => api.getEnvironment(), [dataVersion], ready);
+  const soothe = useAsync(() => api.getSootheOptions(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
 
-  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
-  const devices = useAsync(() => api.getDevices(), [dataVersion]);
+  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存「流名」）
+  const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
-  const frameUrl = cameraDevice?.providerDeviceId;
-
-  // 实时帧轮询：go2rtc 持续出 MJPEG，前端定时刷新取最新帧。
-  const [frameNonce, setFrameNonce] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
-    return () => clearInterval(t);
-  }, []);
+  const streamName = cameraDevice?.providerDeviceId ?? null;
+  // HLS 视频流地址（走域名，部署后远程可看；本机调试可配 EXPO_PUBLIC_STREAM_BASE_URL 覆盖）
+  const streamBase = process.env.EXPO_PUBLIC_STREAM_BASE_URL ?? 'http://staging-petlog-api.srv';
+  const hlsUrl = streamName ? `${streamBase}/live/${streamName}.m3u8` : null;
 
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
@@ -234,7 +235,7 @@ export function CareScreen() {
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          {frameUrl ? (
+          {hlsUrl ? (
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
               <Text style={styles.liveBadgeText}>LIVE</Text>
@@ -244,12 +245,8 @@ export function CareScreen() {
               <Text style={styles.liveBadgeText}>未连接</Text>
             </View>
           )}
-          {frameUrl ? (
-            <Image
-              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
-              style={styles.liveImg}
-              resizeMode="cover"
-            />
+          {hlsUrl ? (
+            <HlsPlayer src={hlsUrl} style={styles.liveImg} />
           ) : (
             <View style={styles.liveCenter}>
               <Icon
@@ -438,12 +435,8 @@ export function CareScreen() {
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
         <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)}>
-          {frameUrl ? (
-            <Image
-              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
-              style={styles.fullscreenImg}
-              resizeMode="contain"
-            />
+          {hlsUrl ? (
+            <HlsPlayer src={hlsUrl} style={styles.fullscreenVideo} />
           ) : (
             <>
               <Icon name="camera" size={64} color="#FFFFFF" strokeWidth={1.4} />
@@ -723,7 +716,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fullscreenImg: { width: '96%', height: '88%' },
+  fullscreenVideo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
 
   statusStrip: { flexDirection: 'row', alignItems: 'center', gap: 12 },
