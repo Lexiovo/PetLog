@@ -68,17 +68,31 @@ def test_map_behavior_unknown_falls_back_resting():
     assert behavior_store.map_behavior("garbage")[0] == "rest"
 
 
-def test_build_act_long_segment_has_range():
-    text = behavior_store.build_act(seg(duration_sec=600), "14:02", "14:12")
+def test_build_act_long_segment_shows_duration_not_time():
+    text = behavior_store.build_act(seg(duration_sec=600, description=""), "14:02", "14:12")
     assert "玩耍" in text
-    assert "14:02" in text and "14:12" in text
-    assert "分" in text
-    assert len(text) <= 120
+    assert "约10分" in text  # 时长信息保留
+    assert "14:02" not in text and "14:12" not in text  # 时间绝不进描述（UI 时间列已展示）
 
 
 def test_build_act_short_segment_uses_description():
     text = behavior_store.build_act(seg(duration_sec=20, description="跳上猫爬架"), "08:15", "08:16")
     assert "跳上猫爬架" in text
+    assert "08:15" not in text
+
+
+def test_build_act_strips_time_from_llm_description():
+    """用户反馈：描述里混入时间（如「休息 · 11:11」）——模型夹带的时间字样也要剔除。"""
+    text = behavior_store.build_act(
+        seg(duration_sec=7, description="安静趴卧 10:08 观察"), "10:08", "10:09"
+    )
+    assert "10:08" not in text
+    assert "安静趴卧" in text
+    assert len(text) <= 40  # 精简
+
+
+def test_build_act_no_desc_short_is_plain_behavior():
+    assert behavior_store.build_act(seg(duration_sec=7, description=""), "11:11", "11:12") == "玩耍"
 
 
 def test_video_hhmm_offset():
