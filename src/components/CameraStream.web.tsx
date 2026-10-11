@@ -54,6 +54,8 @@ export function CameraStream({ uri, style, fit, controls = false, onPlayingChang
     <View style={style}>
       <video
         ref={videoRef}
+        data-petlog-camera-stream
+        crossOrigin="anonymous"
         autoPlay
         muted
         playsInline

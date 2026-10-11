@@ -220,7 +220,7 @@ export function CareScreen() {
       toast('抓拍暂仅支持 Web 端');
       return;
     }
-    const video = document.querySelector('video') as HTMLVideoElement | null;
+    const video = document.querySelector('video[data-petlog-camera-stream]') as HTMLVideoElement | null;
     if (!video || video.videoWidth === 0) {
       toast('视频尚未开始播放，请稍后再试');
       return;
@@ -229,14 +229,18 @@ export function CareScreen() {
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      canvas.getContext('2d')?.drawImage(video, 0, 0);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('无法创建截图画布');
+      context.drawImage(video, 0, 0);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/jpeg', 0.92);
       a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
       a.click();
       toast('已抓拍并保存到本地', 'camera');
-    } catch {
-      toast('抓拍失败，请稍后再试');
+    } catch (error) {
+      toast(error instanceof DOMException && error.name === 'SecurityError'
+        ? '抓拍失败：视频服务需要允许跨域读取'
+        : '抓拍失败，请稍后再试');
     }
   }
 
