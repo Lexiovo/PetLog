@@ -164,15 +164,6 @@ def seed_if_empty(db: Session) -> None:
 
     db.add(models.Environment(id="default", note="真实设备读数 · 米家云接入", ac_on=False))
 
-    # 测试账号绑定真实米家设备（演示用；did 来自米家云探针）
-    for dev in [
-        {"provider": "xiaomi", "provider_device_id": "2056579789", "device_type": "ac_partner",
-         "display_name": "空调插座", "owner_user_id": "usr_demo"},
-        {"provider": "xiaomi", "provider_device_id": "959586686", "device_type": "purifier",
-         "display_name": "米家全效空气净化器 Ultra", "owner_user_id": "usr_demo"},
-    ]:
-        db.add(models.Device(created_at=now_iso, **dev))
-
     for p in PETS:
         db.add(models.Pet(**p))
         db.add(models.HealthProfile(pet_id=p["id"], insight=INSIGHTS[p["id"]]))

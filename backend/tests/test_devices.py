@@ -58,57 +58,51 @@ def test_bind_same_account_and_multi_pet(client):
     assert client.get(f"/api/pets/{pet2}/devices", headers=a).json()[0]["id"] == dev["id"]
 
 
-def test_ac_control_requires_bound_device_or_test_account(client):
-    """空调控制权限：普通账号需绑定 ac_partner；测试账号直接放行（授权演示）。"""
-    import json as _json
-
-    # 普通账号无空调设备 → 403
+def test_ac_control_requires_mi_binding(client):
+    """空调控制权限：必须绑定米家账号 + 有 ac_partner 设备（无测试账号特判）。"""
+    # 普通账号：没绑米家 → 403
     u, _ = _user_with_pet(client, "ac-u@petlog.com")
     res = client.post("/api/environment/ac", json={"on": True}, headers=u)
     assert res.status_code == 403
+    assert "米家账号" in res.json()["detail"]
     res = client.post("/api/environment/climate/auto", json={"tempC": 30}, headers=u)
     assert res.status_code == 403
-    # 绑定空调伴侣后放行
-    dev = client.post(
-        "/api/devices",
-        json={**DEVICE, "providerDeviceId": "did-ac-u", "deviceType": "ac_partner"},
-        headers=u,
-    ).json()
-    assert client.post("/api/environment/ac", json={"on": True}, headers=u).status_code == 200
-    _ = dev
-    # 测试账号（demo）直接放行
+    # 演示账号：不再有特判，同样 403
     demo = login_headers(client, "demo@petlog.app")
-    assert client.post("/api/environment/ac", json={"on": False}, headers=demo).status_code == 200
+    assert client.post("/api/environment/ac", json={"on": False}, headers=demo).status_code == 403
 
 
-def test_sensor_device_read_fallback(client):
-    """温湿度计绑定后 climate_auto 正常运行（米家未配置时回退库存温度，不报错）。"""
-    u, _ = _user_with_pet(client, "sensor-u@petlog.com")
-    client.post(
-        "/api/devices",
-        json={"provider": "xiaomi", "providerDeviceId": "did-ht-1",
-              "deviceType": "sensor", "displayName": "客厅温湿度计"},
-        headers=u,
-    )
-    # 控制空调还需绑定空调伴侣（权限门口径）
-    client.post(
-        "/api/devices",
-        json={"provider": "xiaomi", "providerDeviceId": "did-ac-s",
-              "deviceType": "ac_partner", "displayName": "空调伴侣"},
-        headers=u,
-    )
-    res = client.post("/api/environment/climate/auto", json={"tempC": 29}, headers=u)
+def test_ac_control_ok_with_binding(client, bound_mi_account):
+    """已绑定米家账号 + ac_partner 设备 → 控制走真实下发通道。"""
+    demo = login_headers(client, "demo@petlog.app")
+    fake = bound_mi_account
+    fake.calls.clear()
+    res = client.post("/api/environment/ac", json={"on": True}, headers=demo)
     assert res.status_code == 200
-    assert res.json()["decision"] is True  # 29℃ ≥ 28 应开空调（本地 mock 控制）
+    assert any(c[0] == "set_prop" and c[1] == "did-ac" for c in fake.calls)
+
+
+def test_sensor_device_read_fallback(client, bound_mi_account):
+    """温湿度读数走绑定的传感器/净化器真实属性映射。"""
+    demo = login_headers(client, "demo@petlog.app")
+    fake = bound_mi_account
+    # 净化器 xiaomi.airp.ua3 → siid=3，温度 piid=7、湿度 piid=1
+    fake.props[("did-pur", 3, 7)] = 29.0
+    fake.props[("did-pur", 3, 1)] = 55.0
+    fake.calls.clear()
+    res = client.post("/api/environment/climate/auto", json={"tempC": 29}, headers=demo)
+    assert res.status_code == 200
+    assert res.json()["decision"] is True  # 29℃ ≥ 28 应开空调
+    reads = [c for c in fake.calls if c[0] == "get_prop" and c[1] == "did-pur"]
+    assert reads, "未读净化器温湿度"
+    assert reads[0][2] == (3, 7)  # 按 model 映射的温度属性
 
 
 def test_sensor_model_prop_mapping():
-    """传感器 siid/piid 按设备 model 自动映射（净化器 3/7、3/1；未收录机型回退 env 配置）。"""
-    from app.config import settings
-    from app.services.xiaomi_cloud import SENSOR_PROPS_BY_MODEL
+    """传感器 siid/piid 按设备 model 自动映射（净化器 3/7、3/1；未收录机型回退默认）。"""
+    from app.services.xiaomi_cloud import DEFAULT_SENSOR_PROPS, SENSOR_PROPS_BY_MODEL
 
     t_sid, t_pid, h_sid, h_pid = SENSOR_PROPS_BY_MODEL["xiaomi.airp.ua3"]
     assert (t_sid, t_pid) == (3, 7) and (h_sid, h_pid) == (3, 1)
-    # 未收录机型用 env 默认（温湿度计口径 2/1、2/2）
-    assert (settings.XIAOMI_SENSOR_TEMP_SIID, settings.XIAOMI_SENSOR_TEMP_PIID) == (2, 1)
-    assert (settings.XIAOMI_SENSOR_HUM_SIID, settings.XIAOMI_SENSOR_HUM_PIID) == (2, 2)
+    # 未收录机型用默认（温湿度计口径 2/1、2/2）
+    assert DEFAULT_SENSOR_PROPS == (2, 1, 2, 2)

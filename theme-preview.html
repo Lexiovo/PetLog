@@ -141,13 +141,6 @@
   .btn-primary{background:var(--brand);color:#FFFFFF;font-size:11px;font-weight:700;border-radius:999px;padding:7px 14px;display:inline-flex;align-items:center;gap:5px;}
   .btn-ghost{background:var(--card);color:var(--ink-2);font-size:11px;font-weight:700;border-radius:999px;padding:7px 14px;border:1px solid var(--line);}
 
-  /* 远程安抚 */
-  .soothe{display:flex;gap:10px;}
-  .soothe-btn{flex:1;background:var(--neutral-soft);border-radius:16px;padding:13px 6px;display:flex;flex-direction:column;align-items:center;gap:7px;}
-  .soothe-btn.on{background:var(--brand-soft);}
-  .soothe-btn span{font-size:11px;font-weight:600;color:var(--ink-2);}
-  .soothe-btn.on span{color:var(--brand-deep);font-weight:700;}
-
   /* 环境 */
   .env{display:flex;align-items:center;gap:12px;}
   .env-ic{width:38px;height:38px;border-radius:12px;background:var(--brand-soft);display:grid;place-items:center;flex:0 0 38px;}
@@ -407,7 +400,7 @@
             </div>
             <div style="flex:1">
               <div class="alert-t">10:23 检测到持续吠叫</div>
-              <div class="alert-d">建议远程安抚，或查看回放片段</div>
+              <div class="alert-d">建议查看回放片段，确认是否异常</div>
               <div class="alert-acts">
                 <div class="btn-primary">
                   <svg width="11" height="11" viewBox="0 0 12 12" fill="none"><path d="M6 1l1 2.6L9.6 4 7 5.6 6.6 8 5 6.4 2.4 7 4 5 2.2 3.6 4.8 3.6Z" stroke="#FFFFFF" stroke-width="1.1" stroke-linejoin="round"/></svg>
@@ -424,30 +417,6 @@
             <div style="flex:1">
               <div class="alert-t">08:15 长时间未进食</div>
               <div class="alert-d">已 6 小时未检测到进食行为</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 远程安抚 -->
-        <div class="sec">
-          <div class="sec-l">
-            <div class="sec-title">远程安抚</div>
-            <svg class="squiggle" width="38" height="7" viewBox="0 0 38 7" fill="none"><path d="M1 4.2c2.2-2.6 4.4-2.6 6.6 0s4.4 2.6 6.6 0 4.4-2.6 6.6 0 4.4 2.6 6.6 0 4.4-2.6 6.6 0" stroke="#B8B3AE" stroke-width="1.5" stroke-linecap="round"/></svg>
-          </div>
-        </div>
-        <div class="card">
-          <div class="soothe">
-            <div class="soothe-btn on">
-              <svg width="21" height="21" viewBox="0 0 22 22" fill="none"><path d="M6 4v9M11 7v8M16 4v9" stroke="#A04C3F" stroke-width="1.7" stroke-linecap="round"/><circle cx="6" cy="15.5" r="2.3" stroke="#A04C3F" stroke-width="1.7"/><circle cx="11" cy="17" r="2.3" stroke="#A04C3F" stroke-width="1.7"/><circle cx="16" cy="15.5" r="2.3" stroke="#A04C3F" stroke-width="1.7"/></svg>
-              <span>安抚音乐</span>
-            </div>
-            <div class="soothe-btn">
-              <svg width="21" height="21" viewBox="0 0 16 16"><circle cx="5" cy="5.5" r="1.7" fill="#8D8580"/><circle cx="11" cy="5.5" r="1.7" fill="#8D8580"/><circle cx="2.8" cy="9.5" r="1.5" fill="#8D8580"/><circle cx="13.2" cy="9.5" r="1.5" fill="#8D8580"/><ellipse cx="8" cy="11" rx="3.2" ry="2.5" fill="#8D8580"/></svg>
-              <span>同类叫声</span>
-            </div>
-            <div class="soothe-btn">
-              <svg width="21" height="21" viewBox="0 0 22 22" fill="none"><rect x="8" y="3" width="6" height="10" rx="3" stroke="#8D8580" stroke-width="1.7"/><path d="M5 11a6 6 0 0 0 12 0M11 17v2.5" stroke="#8D8580" stroke-width="1.7" stroke-linecap="round"/></svg>
-              <span>主人语音</span>
             </div>
           </div>
         </div>

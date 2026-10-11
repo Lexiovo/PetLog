@@ -250,9 +250,10 @@ class EnvironmentOut(CamelModel):
     temp_c: Optional[float] = Field(default=None, alias="tempC")
     humidity: Optional[float] = None
     note: str = ""
-    ac_on: bool = Field(alias="acOn")
+    # 未绑定设备/读不到状态时为 null（不写死演示值）
+    ac_on: Optional[bool] = Field(default=None, alias="acOn")
     air_quality: Optional[AirQualityOut] = Field(default=None, alias="airQuality")
-    purifier_on: bool = Field(default=False, alias="purifierOn")
+    purifier_on: Optional[bool] = Field(default=None, alias="purifierOn")
 
 
 class DeviceIn(CamelModel):
@@ -423,3 +424,46 @@ class FeedbackIn(CamelModel):
 class FeedbackOut(CamelModel):
     ok: bool = True
     id: str
+
+
+# ---------------------------------------------------------------- 米家账号绑定
+class MiBindIn(CamelModel):
+    """绑定米家账号：密码只在本次登录用，**不落库**。"""
+
+    username: str = Field(min_length=1, max_length=80)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class MiReloginIn(CamelModel):
+    """重新登录：用户名已存，只补密码。"""
+
+    password: str = Field(min_length=1, max_length=128)
+
+
+class MiOtpIn(CamelModel):
+    challenge_id: str = Field(alias="challengeId")
+    code: str = Field(min_length=4, max_length=8)
+
+
+class MiDeviceOut(CamelModel):
+    did: str
+    model: str
+    name: str
+    device_type: Optional[str] = Field(default=None, alias="deviceType")
+    bound: bool = False
+
+
+class MiBindResultOut(CamelModel):
+    status: str  # ok | need_otp | failed
+    challenge_id: Optional[str] = Field(default=None, alias="challengeId")
+    method: Optional[str] = None
+    error: Optional[str] = None
+    devices: list[MiDeviceOut] = []
+
+
+class MiAccountOut(CamelModel):
+    bound: bool
+    status: str = "unbound"  # unbound | pending | otp_pending | active | expired
+    mi_username: str = Field(default="", alias="miUsername")
+    bound_at: Optional[str] = Field(default=None, alias="boundAt")
+    devices: list[MiDeviceOut] = []

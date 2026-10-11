@@ -6,6 +6,7 @@ import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { PetForm } from '../components/PetForm';
 import { AuthSheet } from '../components/AuthSheet';
+import { MiAccountSheet } from '../components/MiAccountSheet';
 import { Avatar, pickAvatarImage } from '../components/Avatar';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -14,7 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius } from '../theme';
-import { Pet, Device, PushSettings, SettingGroup, SettingRow } from '../mock/types';
+import { Pet, Device, MiAccountStatus, PushSettings, SettingGroup, SettingRow } from '../mock/types';
 import { Icon } from '../components/Icon';
 import { CatMark } from '../components/Deco';
 
@@ -71,10 +72,20 @@ export function MeScreen() {
     deviceList.some((d) => d.deviceType === 'purifier');
   // 设备类型 → 真实绑定状态文案（由 deviceList 驱动，不再写死）
   function deviceRowValue(rowId: string): string | undefined {
+    if (rowId === 'miAccount') {
+      const s = miAccount.data;
+      if (!s) return undefined;
+      return s.bound ? (s.miUsername || '已绑定') : '未绑定';
+    }
     const type = rowId === 'ac' ? 'ac_partner' : rowId === 'purifier' ? 'purifier' : 'camera';
     const dev = deviceList.find((d) => d.deviceType === type);
     return dev ? '已连接' : undefined;
   }
+
+  // 米家账号绑定（一切设备/环境数据的来源）
+  const [miSheet, setMiSheet] = useState(false);
+  const [miVersion, setMiVersion] = useState(0);
+  const miAccount = useAsync(() => api.getMiAccount(), [miVersion, deviceVersion]);
 
   const [deviceSheet, setDeviceSheet] = useState<DevType | null>(null);
   const [camFormOpen, setCamFormOpen] = useState(false);
@@ -250,6 +261,9 @@ export function MeScreen() {
       case 'purifier':
         setDeviceSheet('purifier');
         break;
+      case 'miAccount':
+        setMiSheet(true);
+        break;
       case 'appPush':
         // 进推送弹窗：总开关 + 免打扰时段（HH:mm）一并编辑
         setPushSheet(true);
@@ -356,7 +370,7 @@ export function MeScreen() {
             <SettingsGroup
               key={g.id}
               group={
-                g.id === 'device'
+                g.id === 'device' || g.id === 'mi'
                   ? {
                       ...g,
                       rows: g.rows.map((r) => ({ ...r, value: deviceRowValue(r.id) })),
@@ -679,10 +693,10 @@ export function MeScreen() {
               }
             />
             <Field
-              label={devType === 'camera' ? '播放地址' : '米家设备 did'}
+              label={devType === 'camera' ? '流名' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder={devType === 'camera' ? 'http://IP:1984/api/frame.jpeg?src=流名' : '如 959586686（探针脚本可查）'}
+              placeholder={devType === 'camera' ? '如 test（推流命令里的流名，需一致）' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>
@@ -706,6 +720,16 @@ export function MeScreen() {
           />
         )}
       </Sheet>
+
+      {/* 米家账号：登录 / 短信验证码 / 设备列表 */}
+      <MiAccountSheet
+        visible={miSheet}
+        onClose={() => setMiSheet(false)}
+        onChanged={() => {
+          setMiVersion((v) => v + 1);
+          setDeviceVersion((v) => v + 1);
+        }}
+      />
 
       {/* App 消息推送：总开关 + 免打扰时段（24 小时制） */}
       <Sheet visible={pushSheet} onClose={() => setPushSheet(false)} title="App 消息推送">

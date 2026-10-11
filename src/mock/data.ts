@@ -411,6 +411,13 @@ export const healthByPet: Record<string, HealthProfile> = {
 
 export const settingGroups: SettingGroup[] = [
   {
+    // 米家账号：一切设备/环境数据的来源，必须先绑定
+    id: 'mi',
+    title: '米家账号',
+    priority: 'P0',
+    rows: [{ id: 'miAccount', icon: 'home', label: '米家账号' }],
+  },
+  {
     id: 'device',
     title: '设备管理',
     priority: 'P1',

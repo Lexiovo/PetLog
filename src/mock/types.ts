@@ -345,3 +345,32 @@ export interface NotificationItem {
   /** 是否已读（后端 notifications 表字段；本地模式无此字段时视为已读）。 */
   read?: boolean;
 }
+
+// ---------------------------------------------------------------- 米家账号绑定
+/** 米家账号下的设备（含是否已绑到 PetLog）。 */
+export interface MiDevice {
+  did: string;
+  model: string;
+  name: string;
+  deviceType: Device['deviceType'] | null;
+  bound: boolean;
+}
+
+/** 米家账号绑定状态。status: unbound|pending|otp_pending|active|expired */
+export interface MiAccountStatus {
+  bound: boolean;
+  status: 'unbound' | 'pending' | 'otp_pending' | 'active' | 'expired';
+  miUsername: string;
+  boundAt?: string | null;
+  devices: MiDevice[];
+}
+
+/** 绑定/验证结果。need_otp 表示触发小米短信风控，需填验证码。 */
+export interface MiBindResult {
+  status: 'ok' | 'need_otp' | 'failed';
+  challengeId?: string | null;
+  /** '手机短信' | '邮箱' */
+  method?: string | null;
+  error?: string | null;
+  devices: MiDevice[];
+}
