@@ -68,16 +68,15 @@ def test_map_behavior_unknown_falls_back_resting():
     assert behavior_store.map_behavior("garbage")[0] == "rest"
 
 
-def test_build_act_long_segment_shows_duration_not_time():
+def test_build_act_long_segment_no_time():
     text = behavior_store.build_act(seg(duration_sec=600, description=""), "14:02", "14:12")
-    assert "玩耍" in text
-    assert "约10分" in text  # 时长信息保留
-    assert "14:02" not in text and "14:12" not in text  # 时间绝不进描述（UI 时间列已展示）
+    assert text == "玩耍 · 跑跳玩耍"  # 无描述用默认短语，不带时间/时长
+    assert "14:02" not in text and "14:12" not in text
 
 
 def test_build_act_short_segment_uses_description():
     text = behavior_store.build_act(seg(duration_sec=20, description="跳上猫爬架"), "08:15", "08:16")
-    assert "跳上猫爬架" in text
+    assert text == "玩耍 · 跳上猫爬架"
     assert "08:15" not in text
 
 
@@ -88,11 +87,35 @@ def test_build_act_strips_time_from_llm_description():
     )
     assert "10:08" not in text
     assert "安静趴卧" in text
-    assert len(text) <= 40  # 精简
+    assert " · " in text  # 统一「行为 · 内容」格式
 
 
-def test_build_act_no_desc_short_is_plain_behavior():
-    assert behavior_store.build_act(seg(duration_sec=7, description=""), "11:11", "11:12") == "玩耍"
+def test_build_act_no_desc_uses_default_phrase():
+    """用户反馈：只有「休息」两字过于精简——每条控制在 10 字左右。"""
+    assert behavior_store.build_act(seg(duration_sec=7, description=""), "11:11", "11:12") == "玩耍 · 跑跳玩耍"
+    resting = behavior_store.build_act(
+        seg(duration_sec=7, description="", behavior="resting"), "11:11", "11:12"
+    )
+    assert resting == "休息 · 安静趴卧"
+
+
+def test_build_act_about_ten_chars():
+    """每条时间线文案 ≈10 字（8~13 均可接受）。"""
+    cases = [
+        seg(duration_sec=7, description=""),
+        seg(duration_sec=7, description="凑近镜头好奇张望个不停"),
+        seg(duration_sec=600, description="", behavior="resting"),
+        seg(duration_sec=7, description="双猫互相理毛", behavior="grooming"),
+    ]
+    for s in cases:
+        text = behavior_store.build_act(s)
+        assert 6 <= len(text) <= 13, f"act 过长/过短({len(text)}): {text}"
+
+
+def test_build_act_trims_long_description():
+    text = behavior_store.build_act(seg(duration_sec=7, description="猫咪安静趴在床上观察周围环境"))
+    assert len(text) <= 13
+    assert text.startswith("玩耍 · ") or " · " in text
 
 
 def test_video_hhmm_offset():

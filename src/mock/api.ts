@@ -87,6 +87,7 @@ function mapVlog(r: VlogRecordWire): Vlog {
     pushed: r.pushed ?? false,
     cover: r.cover ?? '🎬',
     featured: r.featured ?? false,
+    videoUrl: r.videoUrl ? `${API_BASE_URL}${r.videoUrl}` : undefined, // 完整 URL，直接喂播放器
     clips: r.clips ?? [],
   };
 }

@@ -102,6 +102,8 @@ export interface Vlog {
   pushed: boolean;
   cover: string; // Icon 图标名占位
   featured?: boolean;
+  /** 集锦视频完整 URL（有则用真视频做封面/播放） */
+  videoUrl?: string;
   /** 精彩片段列表（AI 生成） */
   clips?: VlogClip[];
 }
