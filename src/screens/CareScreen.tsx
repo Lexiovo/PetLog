@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Image,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -22,6 +21,7 @@ import { useToast } from '../components/Toast';
 import { Icon, IconName } from '../components/Icon';
 import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
+import { useAuth } from '../context/AuthContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
 import { colors, radius, shadow } from '../theme';
@@ -62,27 +62,39 @@ const BEHAVIOR_OPTS: { value: BehaviorType; label: string }[] = [
 
 export function CareScreen() {
   const { currentPetId, dataVersion, refresh, pets, petsLoaded } = usePet();
+  const { ready } = useAuth();
   const toast = useToast();
 
   const status = useAsync(() => api.getStatus(currentPetId!), [currentPetId], !!currentPetId);
   const alerts = useAsync(() => api.getAlerts(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
   const timeline = useAsync(() => api.getTimeline(currentPetId!), [currentPetId, dataVersion], !!currentPetId);
-  const env = useAsync(() => api.getEnvironment(), [dataVersion]);
+  // ready 后才请求：避免 token 未恢复时 401，导致环境/设备数据加载失败
+  const env = useAsync(() => api.getEnvironment(), [dataVersion], ready);
+  const miAccount = useAsync(() => api.getMiAccount(), [dataVersion], ready);
+  const miBound = miAccount.data?.bound === true;
 
-  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存播放地址）
-  const devices = useAsync(() => api.getDevices(), [dataVersion]);
+  // 摄像头设备：兼容完整 HLS 地址、流名和旧版 JPEG 帧地址。
+  const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
-  const frameUrl = cameraDevice?.providerDeviceId;
-  const isHlsStream = !!frameUrl && /\.m3u8(?:$|[?#])/i.test(frameUrl);
+  const cameraSource = cameraDevice?.providerDeviceId?.trim();
+  const streamBase = process.env.EXPO_PUBLIC_STREAM_BASE_URL ?? 'http://staging-petlog-api.srv';
+  const hlsUrl = cameraSource
+    ? /\.m3u8(?:$|[?#])/i.test(cameraSource)
+      ? cameraSource
+      : !/^https?:\/\//i.test(cameraSource)
+        ? `${streamBase.replace(/\/$/, '')}/live/${encodeURIComponent(cameraSource)}.m3u8`
+        : null
+    : null;
+  const frameUrl = cameraSource && !hlsUrl ? cameraSource : null;
   const [hlsPlaying, setHlsPlaying] = useState(false);
 
   // 旧版 JPEG 帧地址继续轮询；HLS 播放器会自行持续拉流。
   const [frameNonce, setFrameNonce] = useState(0);
   useEffect(() => {
-    if (isHlsStream) return;
+    if (!frameUrl) return;
     const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
     return () => clearInterval(t);
-  }, [isHlsStream]);
+  }, [frameUrl]);
 
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
@@ -126,6 +138,8 @@ export function CareScreen() {
 
   const acValue = acLocal ?? env.data?.acOn ?? false;
   const purifierValue = purifierLocal ?? env.data?.purifierOn ?? false;
+  // 未绑定米家账号时禁用开关（点了只会 403）
+  const controlDisabled = !miBound;
 
   async function onToggleAc() {
     const next = !acValue;
@@ -179,18 +193,14 @@ export function CareScreen() {
   }
 
   async function onSnapshot() {
-    if (!frameUrl) {
+    if (!cameraSource) {
       toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
-      return;
-    }
-    if (isHlsStream) {
-      toast('HLS 直播暂不支持抓拍');
       return;
     }
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    // 抓拍当前帧：Web 端下载 jpg（绑定的是 go2rtc 帧地址）
-    if (typeof document !== 'undefined') {
+    if (frameUrl && typeof document !== 'undefined') {
+      // 旧版 JPEG 帧地址直接下载当前帧。
       try {
         const res = await fetch(`${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
         const blob = await res.blob();
@@ -205,7 +215,29 @@ export function CareScreen() {
       }
       return;
     }
-    toast('已抓拍，已保存到本地相册', 'camera');
+    // 抓拍当前帧：HLS 流无独立快照接口，从 <video> 元素截帧（Web 端）
+    if (typeof document === 'undefined') {
+      toast('抓拍暂仅支持 Web 端');
+      return;
+    }
+    const video = document.querySelector('video') as HTMLVideoElement | null;
+    if (!video || video.videoWidth === 0) {
+      toast('视频尚未开始播放，请稍后再试');
+      return;
+    }
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d')?.drawImage(video, 0, 0);
+      const a = document.createElement('a');
+      a.href = canvas.toDataURL('image/jpeg', 0.92);
+      a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
+      a.click();
+      toast('已抓拍并保存到本地', 'camera');
+    } catch {
+      toast('抓拍失败，请稍后再试');
+    }
   }
 
   async function onDismiss(id: string) {
@@ -242,25 +274,25 @@ export function CareScreen() {
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          {frameUrl && (!isHlsStream || hlsPlaying) ? (
+          {(frameUrl || (hlsUrl && hlsPlaying)) ? (
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
               <Text style={styles.liveBadgeText}>LIVE</Text>
             </View>
           ) : (
             <View style={styles.liveBadge}>
-              <Text style={styles.liveBadgeText}>{frameUrl ? '连接中' : '未连接'}</Text>
+              <Text style={styles.liveBadgeText}>{cameraSource ? '连接中' : '未连接'}</Text>
             </View>
           )}
-          {frameUrl && isHlsStream && !fullscreen ? (
-            <CameraStream key={frameUrl} uri={frameUrl} style={styles.liveImg} fit="cover" onPlayingChange={setHlsPlaying} />
-          ) : frameUrl && !isHlsStream ? (
+          {hlsUrl && !fullscreen ? (
+            <CameraStream key={hlsUrl} uri={hlsUrl} style={styles.liveImg} fit="cover" onPlayingChange={setHlsPlaying} />
+          ) : frameUrl ? (
             <Image
               source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
               style={styles.liveImg}
               resizeMode="cover"
             />
-          ) : !frameUrl ? (
+          ) : !cameraSource ? (
             <View style={styles.liveCenter}>
               <Icon
                 name={talking ? 'mic' : 'camera'}
@@ -360,7 +392,9 @@ export function CareScreen() {
           <View style={{ flex: 1 }}>
             {env.data ? (
               <>
-                {env.data.tempC != null || env.data.humidity != null ? (
+                {!miBound ? (
+                  <Text style={styles.envTitle}>未绑定米家账号</Text>
+                ) : env.data.tempC != null || env.data.humidity != null ? (
                   <Text style={styles.envTitle}>
                     {env.data.tempC != null ? `客厅 ${env.data.tempC}℃` : '客厅 —'}
                     {env.data.humidity != null ? ` · 湿度 ${env.data.humidity}%` : ''}
@@ -368,6 +402,9 @@ export function CareScreen() {
                 ) : (
                   <Text style={styles.envTitle}>未连接温湿度设备</Text>
                 )}
+                {!miBound ? (
+                  <Text style={styles.envSub}>请到「我的 → 米家账号」登录你的小米账号</Text>
+                ) : null}
                 {env.data.airQuality ? (
                   <View style={styles.airRow}>
                     <Icon name="wind" size={12} color={colors.brandDeep} strokeWidth={2} />
@@ -402,7 +439,7 @@ export function CareScreen() {
               </TouchableOpacity>
             </View>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onToggleAc} disabled={controlDisabled}>
             <View style={[styles.switch, acValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, acValue ? styles.knobOn : styles.knobOff]} />
             </View>
@@ -416,9 +453,11 @@ export function CareScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.envTitle}>空气净化器</Text>
-            <Text style={styles.envSub}>{purifierValue ? '运行中' : '已关闭'}</Text>
+            <Text style={styles.envSub}>
+              {!miBound ? '未绑定米家账号' : purifierValue ? '运行中' : '已关闭'}
+            </Text>
           </View>
-          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier}>
+          <TouchableOpacity activeOpacity={0.8} onPress={onTogglePurifier} disabled={controlDisabled}>
             <View style={[styles.switch, purifierValue ? styles.switchOn : styles.switchOff]}>
               <View style={[styles.knob, purifierValue ? styles.knobOn : styles.knobOff]} />
             </View>
@@ -448,8 +487,8 @@ export function CareScreen() {
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
         <View style={styles.fullscreen}>
-          {frameUrl && isHlsStream ? (
-            <CameraStream key={frameUrl} uri={frameUrl} style={styles.fullscreenImg} fit="contain" controls onPlayingChange={setHlsPlaying} />
+          {hlsUrl ? (
+            <CameraStream key={hlsUrl} uri={hlsUrl} style={styles.fullscreenImg} fit="contain" controls onPlayingChange={setHlsPlaying} />
           ) : frameUrl ? (
             <Image
               source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
@@ -737,7 +776,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fullscreenImg: { width: '96%', height: '88%' },
+  fullscreenImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
   fullscreenClose: { position: 'absolute', top: 40, right: 16, padding: 10, backgroundColor: 'rgba(0,0,0,.6)', borderRadius: 8 },
   fullscreenCloseText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },

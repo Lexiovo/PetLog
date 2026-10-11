@@ -136,5 +136,9 @@ class Settings:
     CLIMATE_TARGET_TEMP: int = int(os.getenv("CLIMATE_TARGET_TEMP", "26"))  # 开空调时设定温度
     CLIMATE_AI: str = os.getenv("CLIMATE_AI", "rule")  # rule（阈值规则）| deepseek（LLM 判断）
 
+    # ---------------------------------------------------------------- 视频流（SRS）
+    # SRS 的 http_server 地址（云服务器 IP 可能变化，改环境变量即可，不用改代码）
+    SRS_HTTP: str = os.getenv("SRS_HTTP", "http://" + "192.168.1.100" + ":8080")
+
 
 settings = Settings()

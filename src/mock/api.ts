@@ -31,6 +31,8 @@ import {
   HealthProfile,
   HealthRecord,
   LoginInput,
+  MiAccountStatus,
+  MiBindResult,
   NotificationItem,
   Pet,
   PetStatus,
@@ -486,6 +488,41 @@ export const api = {
     }
     await store.ready;
     store.deleteDevice(id);
+  },
+
+  // ---------------------------------------------------------------- 米家账号（按用户绑定）
+  /** 米家账号绑定状态（含设备列表快照）。 */
+  getMiAccount: async (): Promise<MiAccountStatus> => {
+    if (isRemote()) return http<MiAccountStatus>('/api/mi/account');
+    // 本地模式：不伪造设备，返回未绑定空态
+    return { bound: false, status: 'unbound', miUsername: '', devices: [] };
+  },
+  /**
+   * 绑定米家账号（也用于重新登录）。触发小米短信风控时返回 status='need_otp'，
+   * 前端展示验证码输入框 → 调 verifyMiOtp。
+   */
+  bindMiAccount: async (username: string, password: string): Promise<MiBindResult> => {
+    if (isRemote()) return httpJson<MiBindResult>('/api/mi/bind', 'POST', { username, password });
+    return { status: 'failed', error: '本地演示模式不支持绑定米家账号', devices: [] };
+  },
+  /** 提交短信验证码完成登录。 */
+  verifyMiOtp: async (challengeId: string, code: string): Promise<MiBindResult> => {
+    if (isRemote()) {
+      return httpJson<MiBindResult>('/api/mi/verify', 'POST', { challengeId, code });
+    }
+    return { status: 'failed', error: '本地演示模式不支持绑定米家账号', devices: [] };
+  },
+  /** token 过期后重新登录（用户名已存，只补密码）。 */
+  reloginMiAccount: async (password: string): Promise<MiBindResult> => {
+    if (isRemote()) return httpJson<MiBindResult>('/api/mi/relogin', 'POST', { password });
+    return { status: 'failed', error: '本地演示模式不支持绑定米家账号', devices: [] };
+  },
+  /** 解绑米家账号（并移除自动绑定的米家设备）。 */
+  unbindMiAccount: async (): Promise<void> => {
+    if (isRemote()) {
+      await httpJson<{ ok: boolean }>('/api/mi/account', 'DELETE');
+      return;
+    }
   },
 
   // ---------------------------------------------------------------- Vlog 写（mock only）
