@@ -51,6 +51,8 @@ export interface PushSettings {
   enabled: boolean;
   dndStart: string;
   dndEnd: string;
+  /** 飞书机器人 Webhook；空串 = 未配置（此时飞书外发跳过，App 内消息仍写）。 */
+  feishuWebhook: string;
 }
 
 /** 空气质量读数（米家空气净化器；无设备时字段为 null）。 */

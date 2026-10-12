@@ -141,18 +141,27 @@ def send_push_sync(
 
 
 def _fire_and_forget(coro) -> None:
-    """把协程丢到主事件循环执行；拿不到循环就跳过（推送是旁路，不值得为此挂掉业务）。"""
+    """把协程发出去，不阻塞调用方太久。
+
+    优先丢到运行中的事件循环（真正的后台执行）；拿不到运行中循环时
+    （如同步线程里、或测试环境）就地跑完 —— 宁可短暂阻塞，也不能静默丢推送。
+    """
     import asyncio
 
     try:
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
     except RuntimeError:
-        logger.warning("无事件循环，跳过飞书外发")
-        return
-    if loop.is_running():
+        loop = None
+
+    if loop is not None:
         try:
             asyncio.run_coroutine_threadsafe(coro, loop)
+            return
         except Exception as e:  # noqa: BLE001
-            logger.warning("飞书外发调度失败: %s", e)
-    else:
-        loop.create_task(coro)
+            logger.warning("飞书外发调度失败，改为同步执行: %s", e)
+
+    # 没有运行中的循环：就地执行（确保推送不丢）
+    try:
+        asyncio.run(coro)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("飞书外发失败: %s", e)

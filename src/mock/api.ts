@@ -312,6 +312,21 @@ export const api = {
     return read<PushSettings>(() => store.state.push ?? db.pushSettings);
   },
 
+  /** 发一条测试推送（演示兜底：飞书群立刻收卡片）。 */
+  async sendTestPush(): Promise<void> {
+    if (isRemote()) {
+      await httpJson('/api/notifications/test', 'POST');
+      return;
+    }
+    await store.ready;
+    store.pushNotification({
+      icon: 'bell',
+      title: '🐾 测试推送',
+      desc: '这是一条来自 PetLog 的测试消息，说明推送链路已打通。',
+      time: '刚刚',
+      tone: 'brand',
+    });
+  },
   async updatePushSettings(patch: Partial<PushSettings>): Promise<PushSettings> {
     if (isRemote()) return httpJson<PushSettings>('/api/settings/push', 'PATCH', patch);
     await store.ready;
