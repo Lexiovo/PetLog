@@ -12,7 +12,7 @@ import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
-import { generateVlog } from '../services/vlogAnalyzer';
+import { authedVideoSource, generateVlog } from '../services/vlogAnalyzer';
 import { colors, radius, shadow } from '../theme';
 import { Vlog, VlogClip } from '../mock/types';
 
@@ -56,7 +56,7 @@ export function VlogScreen() {
   });
   useEffect(() => {
     if (heroVideoUrl) {
-      heroPlayer.replace(heroVideoUrl);
+      heroPlayer.replace(authedVideoSource(heroVideoUrl));
       heroPlayer.play();
     }
   }, [heroVideoUrl, heroPlayer]);
@@ -86,7 +86,7 @@ export function VlogScreen() {
       setGeneratedVideoUrl(result.videoUrl);
 
       // 加载剪辑好的集锦视频并播放
-      player.replace(result.videoUrl);
+      player.replace(authedVideoSource(result.videoUrl));
       setPlaying(vlog);
       player.play();
 
@@ -154,7 +154,7 @@ export function VlogScreen() {
                   toast('请先生成精彩集锦', 'sparkles');
                   return;
                 }
-                player.replace(heroVideoUrl);
+                player.replace(authedVideoSource(heroVideoUrl));
                 setPlaying(heroData);
                 player.play();
               }}
