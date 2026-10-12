@@ -6,6 +6,7 @@
 import { BehaviorAnalysis, BehaviorEntry, VlogClip } from '../mock/types';
 import { API_BASE_URL, httpJson } from '../api/client';
 import { getAuthToken } from '../api/authToken';
+import { Platform } from 'react-native';
 
 /**
  * 播放器取流源（带登录头）。
@@ -15,6 +16,25 @@ import { getAuthToken } from '../api/authToken';
 export function authedVideoSource(url: string): { uri: string; headers?: Record<string, string> } {
   const token = getAuthToken();
   return token ? { uri: url, headers: { Authorization: `Bearer ${token}` } } : { uri: url };
+}
+
+/** Web 的 <video> 不支持自定义请求头；先鉴权下载，再播放浏览器本地 blob URL。 */
+export async function prepareVlogVideo(url: string): Promise<{
+  source: { uri: string; headers?: Record<string, string> };
+  dispose: () => void;
+}> {
+  if (Platform.OS !== 'web') {
+    return { source: authedVideoSource(url), dispose: () => {} };
+  }
+
+  const token = getAuthToken();
+  if (!token) throw new Error('登录已失效，请重新登录');
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) {
+    throw new Error(response.status === 401 ? '登录已失效，请重新登录' : `视频加载失败（${response.status}）`);
+  }
+  const blobUrl = URL.createObjectURL(await response.blob());
+  return { source: { uri: blobUrl }, dispose: () => URL.revokeObjectURL(blobUrl) };
 }
 
 export interface VlogResult {
