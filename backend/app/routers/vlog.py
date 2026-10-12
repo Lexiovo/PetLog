@@ -103,8 +103,8 @@ def analyze_video(
     if not settings.MIMO_API_KEY:
         raise HTTPException(
             status_code=500,
-            detail="AI 行为分析未配置：请在后端环境变量设置 MIMO_API_KEY"
-                    "（见 backend/.env.example，配好后重启服务）",
+            detail="AI 行为分析未配置：请在后端环境变量设置 DEEPSEEK_API_KEY"
+                    "（或单独配 MIMO_API_KEY；见 backend/.env.example，配好后重启服务）",
         )
     pet_id = body.pet_id if body else None
     if not pet_id:

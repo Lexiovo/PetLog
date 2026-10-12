@@ -74,8 +74,11 @@ class Settings:
     # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
     # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选
     # ⚠️ key **必须**走环境变量，代码里绝不内置 —— 凭据进仓库 = 任何有读权限的人都能刷额度，
-    # 且删掉代码行也清不掉 git 历史。缺 key 时 Vlog 行为分析返回 500 并提示去哪配。
-    MIMO_API_KEY: str = os.getenv("MIMO_API_KEY", "")
+    # 且删掉代码行也清不掉 git 历史。
+    # 缺省回退 DEEPSEEK_API_KEY：两者同在小米 LLM 网关，实测同一把 key 能同时打
+    # /v1/chat/completions 与 /anthropic/v1/messages，所以配一把就够用。
+    # 需要分开计费/换账号时，再单独配 MIMO_API_KEY 覆盖。
+    MIMO_API_KEY: str = os.getenv("MIMO_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
     MIMO_BASE_URL: str = os.getenv("MIMO_BASE_URL", "https://llm-gateway.example.internal")
     MIMO_MODEL: str = os.getenv("MIMO_MODEL", "xiaomi/mimo-v2-omni")
     MIMO_TIMEOUT: float = float(os.getenv("MIMO_TIMEOUT", "60"))
