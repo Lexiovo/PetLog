@@ -42,6 +42,8 @@ class User(Base):
     push_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     dnd_start: Mapped[str] = mapped_column(String(5), default="23:00")
     dnd_end: Mapped[str] = mapped_column(String(5), default="07:00")
+    # 飞书机器人 webhook（按用户）：空 = 未配置，飞书外发自动跳过（App 内消息仍写）
+    feishu_webhook: Mapped[str] = mapped_column(String(300), default="")
 
 
 class Device(Base):

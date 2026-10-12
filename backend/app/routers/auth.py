@@ -45,7 +45,8 @@ _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 def push_out(u: models.User) -> PushSettingsOut:
     return PushSettingsOut(
-        enabled=u.push_enabled, dndStart=u.dnd_start, dndEnd=u.dnd_end
+        enabled=u.push_enabled, dndStart=u.dnd_start, dndEnd=u.dnd_end,
+        feishuWebhook=u.feishu_webhook,
     )
 
 
@@ -190,6 +191,11 @@ def update_push(
         if not _HHMM.match(v):
             raise HTTPException(400, "时段格式应为 24 小时制 HH:mm，如 23:00")
         setattr(user, field, v)
+    if body.feishu_webhook is not None:
+        v = body.feishu_webhook.strip()
+        if v and not v.startswith("https://open.feishu.cn/open-apis/bot/"):
+            raise HTTPException(422, "飞书 Webhook 地址格式不正确（应以 https://open.feishu.cn/open-apis/bot/ 开头）")
+        user.feishu_webhook = v
     db.commit()
     return push_out(user)
 

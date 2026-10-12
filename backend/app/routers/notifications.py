@@ -31,6 +31,23 @@ def _owned(db: Session, user: models.User, notif_id: str) -> Notification:
     return n
 
 
+@router.post("/notifications/test")
+async def test_push(
+    db: Session = Depends(get_db),
+    user: models.User = Depends(auth.get_current_user),
+):
+    """发送一条测试推送（演示兜底：配好 webhook 后点一下，飞书群立刻收卡片）。"""
+    if not user.feishu_webhook:
+        raise HTTPException(422, "还没有配置飞书机器人 Webhook：请到「我的 → App 消息推送」填写")
+    item = await notify.send_push(
+        db, user,
+        title="🐾 测试推送",
+        desc="这是一条来自 PetLog 的测试消息，说明推送链路已打通。",
+        tone="brand", icon="bell",
+    )
+    return {"ok": True, "id": item.id, "sentToFeishu": bool(user.push_enabled)}
+
+
 @router.post("/notifications")
 async def push_notification(
     body: PushIn,

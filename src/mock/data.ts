@@ -115,11 +115,15 @@ export const environment: Environment = {
   purifierOn: false,
 };
 
-/** App 消息推送偏好：默认开启，免打扰 23:00–07:00（24 小时制）。 */
+/**
+ * App 消息推送偏好（种子）。默认**不开启**推送：飞书 Webhook 需用户自己配置
+ * （每人自己的群机器人），配好之前开关禁用，避免开了开关却静默无事。
+ */
 export const pushSettings: PushSettings = {
-  enabled: true,
+  enabled: false,
   dndStart: '23:00',
   dndEnd: '07:00',
+  feishuWebhook: '',
 };
 
 export const featuredVlog: Vlog = {
