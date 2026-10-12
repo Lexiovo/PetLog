@@ -33,8 +33,9 @@ COPY app ./app
 # 后续接摄像头视频流后可移除，改由 TEST_VIDEO_DIR / 云存储提供
 COPY videos/day /app/videos/day
 
-# 输出目录（Vlog 集锦视频，容器部署时挂载持久化卷）
-RUN mkdir -p /app/output
+# 内部部署平台 的 /app/data 是持久化盘；集锦按账号存入该盘。
+# 运行时会创建 vlogs 子目录，避免镜像里的目录被挂载盘遮住。
+ENV VLOG_OUTPUT_DIR=/app/data/vlogs
 
 ENV DATABASE_URL=sqlite:///./petlog.db
 EXPOSE 8000

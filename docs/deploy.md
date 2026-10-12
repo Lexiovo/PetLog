@@ -32,6 +32,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:////app/data/petlog.db` | **已定：SQLite + 挂载磁盘**（MySQL 成本高放弃）。路径必须落在磁盘挂载点（如 `/app/data/`），放容器内重建即丢；未来上 MySQL 只改此 URL |
+| `VLOG_OUTPUT_DIR` | `/app/data/vlogs`（后端镜像） | 集锦 MP4 的持久化目录；内部部署平台 需将数据盘挂载到 `/app/data`。每个账号的文件位于其子目录。 |
 | `AI_PROVIDER` | `mock` | mock（规则引擎）/ deepseek（LLM，已接 MiMo）；生产填 deepseek |
 | `DEEPSEEK_API_KEY` | 空 | **已就绪：小米内部 MiMo**（`xiaomi/mimo-v2.6-pro`，base `https://llm-gateway.example.internal/v1`，OpenAI 兼容 chat/completions 实测通过）。Key 仅后端持有不进 bundle，问过网关同学/网关同学取 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
@@ -84,3 +85,16 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 - **CORS**：后端开发期放开全部来源；正式上线建议在 `backend/app/main.py` 把 `allow_origins` 收紧为 web 的实际域名
 - **SQLite → MySQL**：models.py 用标准 SQL 类型，切换只改 `DATABASE_URL`；无旧数据迁移需求（当前只有演示数据）
 - **分工边界**：云端 API 部署/网关策略以云端同学的云端任务为准，本手册的平台操作可与他合并为一次发布
+
+## 6. 集锦从旧 Pod 的临时目录迁移
+
+旧版本将集锦写入 `/app/output/<账号>/`。该目录位于容器临时层，Pod 替换后文件不会跟随数据库迁移。**更新后端部署前**，在仍能读到旧视频的 Pod 终端执行：
+
+```bash
+mkdir -p /app/data/vlogs/usr_demo
+cp -n /app/output/usr_demo/*.mp4 /app/data/vlogs/usr_demo/
+df -T /app/data/vlogs
+ls -lh /app/data/vlogs/usr_demo/
+```
+
+`df -T` 应显示 `/app/data` 的 共享存储 挂载；确认旧 MP4 已复制，再发布新后端镜像。其他账号按相同目录结构复制。历史记录对应的 MP4 若早已丢失，只能重新生成；后端会从可播放列表中隐藏这类失效记录，数据库记录本身不删除。

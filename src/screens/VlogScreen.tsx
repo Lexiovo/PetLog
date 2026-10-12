@@ -49,6 +49,13 @@ export function VlogScreen() {
     p.muted = false;
   });
 
+  // Web 的 VideoView 在弹窗打开后才挂载；等它接入 player 再开始播放。
+  useEffect(() => {
+    if (!playing) return;
+    const frame = requestAnimationFrame(() => player.play());
+    return () => cancelAnimationFrame(frame);
+  }, [playing, player]);
+
   // hero 封面：有集锦视频时铺真视频（静音循环预览），替代原来的样式占位封面
   const heroData = generatedVlog ?? featured.data ?? null;
   const heroVideoUrl = generatedVideoUrl ?? heroData?.videoUrl ?? null;
@@ -96,7 +103,6 @@ export function VlogScreen() {
       playbackDispose.current?.();
       playbackDispose.current = video.dispose;
       setPlaying(vlog);
-      player.play();
     } catch (error) {
       toast(error instanceof Error ? error.message : '视频加载失败，请稍后重试');
     }
