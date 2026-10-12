@@ -15,6 +15,10 @@ os.environ["AI_PROVIDER"] = "mock"
 # 测试不读本地 .env 的真实 SMTP（.env 不覆盖已存在的环境变量；发信测试用 monkeypatch）
 os.environ["SMTP_USER"] = ""
 os.environ["SMTP_AUTH_CODE"] = ""
+# MIMO 只给假 key：代码里绝不内置真凭据（见 config.py）；测试不真调 LLM
+# （cat_monitor / bgm 的 HTTP 调用在各测试里 monkeypatch），只是让门禁放行。
+os.environ["MIMO_API_KEY"] = "test-mimo-key-not-real"
+os.environ["MIMO_BASE_URL"] = "http://mimo.invalid"  # 兜底：万一漏 patch 也打不出去
 # 同理不读真实米家云凭据：测试永远走本地 mock 控制，绝不碰真机
 os.environ["XIAOMI_USER"] = ""
 os.environ["XIAOMI_PASS"] = ""

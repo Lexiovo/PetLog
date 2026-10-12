@@ -73,9 +73,9 @@ class Settings:
 
     # ---------------------------------------------------------------- 猫咪行为识别（多模态 LLM）
     # mimo-v2-omni：支持图片输入，用于行为分析/异常告警/精彩片段筛选
-    # key 直接内置默认值，云端零配置可用；环境变量仍可覆盖（注意用 `or`：
-    # 部署平台可能注入空串，`os.getenv(..., 默认)` 拿到空串不会回退默认）
-    MIMO_API_KEY: str = os.getenv("MIMO_API_KEY") or "sk-REDACTED-REDACTED-REDACTED"
+    # ⚠️ key **必须**走环境变量，代码里绝不内置 —— 凭据进仓库 = 任何有读权限的人都能刷额度，
+    # 且删掉代码行也清不掉 git 历史。缺 key 时 Vlog 行为分析返回 500 并提示去哪配。
+    MIMO_API_KEY: str = os.getenv("MIMO_API_KEY", "")
     MIMO_BASE_URL: str = os.getenv("MIMO_BASE_URL", "https://llm-gateway.example.internal")
     MIMO_MODEL: str = os.getenv("MIMO_MODEL", "xiaomi/mimo-v2-omni")
     MIMO_TIMEOUT: float = float(os.getenv("MIMO_TIMEOUT", "60"))

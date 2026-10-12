@@ -101,7 +101,11 @@ def analyze_video(
     同 (pet, day) 单飞：已有存活任务则复用，僵尸任务（超时未更新）标失败后重启。
     """
     if not settings.MIMO_API_KEY:
-        raise HTTPException(status_code=500, detail="MIMO_API_KEY 未配置")
+        raise HTTPException(
+            status_code=500,
+            detail="AI 行为分析未配置：请在后端环境变量设置 MIMO_API_KEY"
+                    "（见 backend/.env.example，配好后重启服务）",
+        )
     pet_id = body.pet_id if body else None
     if not pet_id:
         raise HTTPException(status_code=400, detail="缺少 petId")
