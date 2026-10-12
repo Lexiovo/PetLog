@@ -21,7 +21,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from . import behavior_store, cat_monitor, llm_budget, segmenter, vision
+from . import behavior_store, cat_monitor, llm_budget, notify, segmenter, vision
 
 logger = logging.getLogger("petlog.pipeline")
 
@@ -214,13 +214,17 @@ def run_analysis(db: Session, pet_id: str, sources: list[dict], day: str | None 
             "vision_sec": round(t_vision, 1),
         }
         behavior_store.write_timeline_events(db, pet_id, day, segments)
-        behavior_store.write_alerts(db, pet_id, day, segments)
+        alert_count = behavior_store.write_alerts(db, pet_id, day, segments)
         behavior_store.finish_run(db, run, segments, key_points, interventions, stats, llm_calls)
         db.commit()
 
+        # 新告警汇总推送（一条，不逐条刷屏；受开关/webhook/免打扰统一门禁）
+        if alert_count:
+            _push_alert_digest(db, pet_id, segments, alert_count)
+
         logger.info(
             f"分析完成: pet={pet_id} day={day} 视频={len(sources)} 段={len(segments)} "
-            f"LLM={llm_calls}次 耗时{stats['total_sec']}s"
+            f"LLM={llm_calls}次 耗时{stats['total_sec']}s 告警={alert_count}"
         )
         return build_analysis_result(run)
     except Exception as e:
@@ -228,6 +232,33 @@ def run_analysis(db: Session, pet_id: str, sources: list[dict], day: str | None 
         behavior_store.fail_run(db, run, str(e))
         db.commit()
         raise
+
+
+def _push_alert_digest(db: Session, pet_id: str, segments: list[dict], count: int) -> None:
+    """把当日新增告警汇总成一条推送（避免一次分析推 N 条刷屏）。"""
+    from ..models import Pet, User
+
+    pet = db.get(Pet, pet_id)
+    if pet is None:
+        return
+    user = db.get(User, pet.user_id) if getattr(pet, "user_id", None) else None
+    if user is None:
+        return
+
+    titles = []
+    for seg in segments:
+        if not seg.get("alert"):
+            continue
+        title = behavior_store.ALERT_TITLE.get(seg.get("behavior", ""), "检测到异常行为")
+        if title not in titles:
+            titles.append(title)
+    summary = "、".join(titles[:3]) + ("等" if len(titles) > 3 else "")
+    notify.send_push_sync(
+        db, user,
+        title=f"🐾 检测到 {count} 条异常告警",
+        desc=f"{pet.name} · {summary}" + chr(10) + "打开 App 查看详情与 AI 解读",
+        tone="warn", icon="alert",
+    )
 
 
 def run_job(pet_id: str, sources: list[dict], day: str | None = None) -> None:

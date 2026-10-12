@@ -16,9 +16,11 @@ logger = logging.getLogger("petlog.video_editor")
 
 def vlog_root() -> Path:
     """集锦产物根目录：VLOG_OUTPUT_DIR（容器 /app/data/vlogs，数据盘持久化）；
-    未配置则 backend/output/（本地开发）。"""
+    未配置时优先使用已挂载的 /app/data，本地开发退回 backend/output/。"""
     if settings.VLOG_OUTPUT_DIR:
         root = Path(settings.VLOG_OUTPUT_DIR)
+    elif Path("/app/data").is_mount():
+        root = Path("/app/data/vlogs")
     else:
         root = Path(__file__).resolve().parent.parent.parent / "output"
     root.mkdir(parents=True, exist_ok=True)

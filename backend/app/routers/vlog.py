@@ -19,7 +19,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import User, VlogRecord
 from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut, VlogRecordOut
-from ..services import behavior_pipeline, bgm, cat_monitor, video_editor
+from ..services import behavior_pipeline, bgm, cat_monitor, notify, video_editor
 from ..services.ownership import get_owned_pet
 from ..services.video_editor import vlog_dir as _vlog_dir  # 账号目录（与 seed 共用）
 from ..services.video_editor import vlog_root as _vlog_root
@@ -257,6 +257,14 @@ def generate_vlog(
             f"Vlog 生成完成: {user.id}/{output_name}, {total_sec:.0f}s, {len(clips)}片段, "
             f"耗时{time.time() - t0:.0f}s"
         )
+        # 生成完成自动推送（App 内消息 + 条件外发飞书；受开关/webhook/免打扰统一门禁）
+        notify.send_push_sync(
+            db, user,
+            title="🎬 今日 Vlog 已生成",
+            desc=(f"「{vlog_meta['title']}」精彩集锦 · {len(clips)} 个片段 · "
+                  f"{int(total_sec)}s，快打开 PetLog 看看吧～"),
+            tone="brand", icon="film",
+        )
         return VlogGenerateOut(
             clips=clips,
             video_url=video_url,
@@ -286,7 +294,10 @@ def list_vlogs(
         .order_by(VlogRecord.date.desc(), VlogRecord.created_at.desc())
         .all()
     )
-    return [_record_out(r, is_featured=(i == 0)) for i, r in enumerate(rows)]
+    # 数据库可能留有旧 Pod 临时盘上的记录；文件不存在时不展示失效播放项。
+    user_dir = _vlog_dir(str(user.id))
+    available = [r for r in rows if r.video_name and (user_dir / r.video_name).is_file()]
+    return [_record_out(r, is_featured=(i == 0)) for i, r in enumerate(available)]
 
 
 @router.patch("/vlogs/{vlog_id}", response_model=VlogRecordOut)

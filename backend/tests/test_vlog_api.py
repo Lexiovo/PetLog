@@ -190,6 +190,25 @@ def test_generate_persists_vlog_record_with_user_dir(client, demo_headers, fake_
     assert r["clipCount"] == 1
 
 
+def test_vlog_history_skips_missing_video_without_deleting_record(client, demo_headers, fake_pipeline):
+    """旧 Pod 丢失的 MP4 不应继续出现在可播放列表里。"""
+    from app.routers.vlog import _vlog_dir
+
+    client.post("/api/vlog/analyze?wait=true", json={"petId": "cola"}, headers=demo_headers)
+    res = client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
+    video_url = res.json()["videoUrl"]
+    filename = video_url.rsplit("/", 1)[-1]
+    rows = client.get("/api/vlogs", headers=demo_headers).json()
+    assert len(rows) == 1
+
+    (_vlog_dir("usr_demo") / filename).unlink()
+    assert client.get("/api/vlogs", headers=demo_headers).json() == []
+
+    # 只过滤列表，不删数据库记录；文件恢复后历史集锦可以重新显示。
+    (_vlog_dir("usr_demo") / filename).write_bytes(b"fake-mp4")
+    assert client.get("/api/vlogs", headers=demo_headers).json()[0]["id"] == rows[0]["id"]
+
+
 def test_vlog_video_requires_owner(client, demo_headers, fake_pipeline):
     """账号隔离：他人目录的视频一律 404（不泄露存在性）。"""
     from app.routers.vlog import _vlog_dir

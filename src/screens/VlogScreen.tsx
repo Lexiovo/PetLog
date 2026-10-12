@@ -12,7 +12,7 @@ import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
-import { authedVideoSource, generateVlog } from '../services/vlogAnalyzer';
+import { generateVlog, prepareVlogVideo } from '../services/vlogAnalyzer';
 import { colors, radius, shadow } from '../theme';
 import { Vlog, VlogClip } from '../mock/types';
 
@@ -40,12 +40,21 @@ export function VlogScreen() {
   const [generatedVlog, setGeneratedVlog] = useState<Vlog | null>(null);
   const [generatedVideoUrl, setGeneratedVideoUrl] = useState<string | null>(null);
   const [playing, setPlaying] = useState<Vlog | null>(null);
+  const playbackRequest = useRef(0);
+  const playbackDispose = useRef<(() => void) | null>(null);
 
   // 集锦播放器（生成前为空，生成后加载剪辑好的视频）
   const player = useVideoPlayer(null, (p) => {
     p.loop = false;
     p.muted = false;
   });
+
+  // Web 的 VideoView 在弹窗打开后才挂载；等它接入 player 再开始播放。
+  useEffect(() => {
+    if (!playing) return;
+    const frame = requestAnimationFrame(() => player.play());
+    return () => cancelAnimationFrame(frame);
+  }, [playing, player]);
 
   // hero 封面：有集锦视频时铺真视频（静音循环预览），替代原来的样式占位封面
   const heroData = generatedVlog ?? featured.data ?? null;
@@ -55,11 +64,63 @@ export function VlogScreen() {
     p.muted = true;
   });
   useEffect(() => {
-    if (heroVideoUrl) {
-      heroPlayer.replace(authedVideoSource(heroVideoUrl));
+    if (!heroVideoUrl) return;
+    let active = true;
+    let dispose: (() => void) | null = null;
+    prepareVlogVideo(heroVideoUrl).then((video) => {
+      if (!active) {
+        video.dispose();
+        return;
+      }
+      dispose = video.dispose;
+      heroPlayer.replace(video.source);
       heroPlayer.play();
-    }
+    }).catch(() => {
+      // 封面预览失败时保留卡片；点击播放会显示具体错误。
+    });
+    return () => {
+      active = false;
+      heroPlayer.pause();
+      heroPlayer.replace(null);
+      dispose?.();
+    };
   }, [heroVideoUrl, heroPlayer]);
+
+  async function openVideo(vlog: Vlog, url?: string) {
+    if (!url) {
+      toast('这条集锦没有可播放的视频');
+      return;
+    }
+    const request = ++playbackRequest.current;
+    try {
+      const video = await prepareVlogVideo(url);
+      if (request !== playbackRequest.current) {
+        video.dispose();
+        return;
+      }
+      player.pause();
+      player.replace(video.source);
+      playbackDispose.current?.();
+      playbackDispose.current = video.dispose;
+      setPlaying(vlog);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '视频加载失败，请稍后重试');
+    }
+  }
+
+  function closeVideo() {
+    playbackRequest.current += 1;
+    setPlaying(null);
+    player.pause();
+    player.replace(null);
+    playbackDispose.current?.();
+    playbackDispose.current = null;
+  }
+
+  useEffect(() => () => {
+    playbackRequest.current += 1;
+    playbackDispose.current?.();
+  }, []);
 
   /**
    * 生成每日精彩集锦（调后端，读行为分析快照 + ffmpeg 剪辑）
@@ -86,9 +147,7 @@ export function VlogScreen() {
       setGeneratedVideoUrl(result.videoUrl);
 
       // 加载剪辑好的集锦视频并播放
-      player.replace(authedVideoSource(result.videoUrl));
-      setPlaying(vlog);
-      player.play();
+      void openVideo(vlog, result.videoUrl);
 
       toast(`🎬 已生成 ${result.clips.length} 个精彩片段`, 'sparkles');
       refresh();
@@ -154,9 +213,7 @@ export function VlogScreen() {
                   toast('请先生成精彩集锦', 'sparkles');
                   return;
                 }
-                player.replace(authedVideoSource(heroVideoUrl));
-                setPlaying(heroData);
-                player.play();
+                void openVideo(heroData, heroVideoUrl);
               }}
             >
               <View style={styles.hero}>
@@ -228,7 +285,7 @@ export function VlogScreen() {
               <VlogRow
                 key={v.id}
                 vlog={v}
-                onPlay={() => setPlaying(v)}
+                onPlay={() => void openVideo(v, v.videoUrl)}
                 onMore={() => setActionOn(v)}
               />
             ))
@@ -237,13 +294,13 @@ export function VlogScreen() {
       </ScreenBody>
 
       {/* 播放器（集锦视频 + 原生控制条，触控直达视频） */}
-      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={() => { setPlaying(null); player.pause(); }}>
+      <Modal visible={!!playing} animationType="fade" transparent onRequestClose={closeVideo}>
         <View style={styles.playerBackdrop}>
           {/* 点击背景关闭（在播放器下层） */}
           <TouchableOpacity
             style={styles.backdropClose}
             activeOpacity={1}
-            onPress={() => { setPlaying(null); player.pause(); }}
+            onPress={closeVideo}
           />
           {/* 播放器（在上层，触控直达视频控件） */}
           <View style={[styles.player, { zIndex: 1 }]}>
@@ -262,7 +319,7 @@ export function VlogScreen() {
             <TouchableOpacity
               style={styles.closeBtn}
               activeOpacity={0.7}
-              onPress={() => { setPlaying(null); player.pause(); }}
+              onPress={closeVideo}
             >
               <Text style={styles.closeBtnText}>关闭</Text>
             </TouchableOpacity>
@@ -279,7 +336,7 @@ export function VlogScreen() {
             onPress={() => {
               const v = actionOn;
               setActionOn(null);
-              setPlaying(v);
+              if (v) void openVideo(v, v.videoUrl);
             }}
           />
           <ActionRow icon="edit" label="重命名" onPress={() => setRenaming(actionOn)} />

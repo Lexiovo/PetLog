@@ -94,14 +94,40 @@ export function MeScreen() {
   const [devType, setDevType] = useState<DevType>('camera');
   const [addingDevice, setAddingDevice] = useState(false);
 
-  // App 消息推送偏好（总开关 + 免打扰时段）
+  // App 消息推送偏好（总开关 + 免打扰时段 + 飞书 Webhook）
   const [pushSheet, setPushSheet] = useState(false);
   const [push, setPush] = useState<PushSettings | null>(null);
   const [dndStart, setDndStart] = useState('23:00');
   const [dndEnd, setDndEnd] = useState('07:00');
   const [savingPush, setSavingPush] = useState(false);
+  const [webhook, setWebhook] = useState('');
+  const [webhookEdit, setWebhookEdit] = useState(false);
+  const [savingWebhook, setSavingWebhook] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  /** 是否已配飞书 Webhook —— 决定推送开关能否打开 */
+  const pushReady = !!(push?.feishuWebhook ?? '').trim();
 
-  // 打开推送弹窗时拉一次最新偏好
+  // 进页面就加载推送偏好 —— 行内开关一直可见，不能等开弹窗才拉
+  // （否则 push 为 null，onTogglePush 静默 return，开关点了没反应）
+  useEffect(() => {
+    let alive = true;
+    api.getPushSettings()
+      .then((p) => {
+        if (!alive) return;
+        setPush(p);
+        setDndStart(p.dndStart);
+        setDndEnd(p.dndEnd);
+        setWebhook(p.feishuWebhook ?? '');
+      })
+      .catch(() => {
+        // 拉取失败保持 null，行内开关会禁用并提示配置
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // 打开推送弹窗时再拉一次（可能刚在别处改过）
   useEffect(() => {
     if (!pushSheet) return;
     let alive = true;
@@ -110,6 +136,8 @@ export function MeScreen() {
       setPush(p);
       setDndStart(p.dndStart);
       setDndEnd(p.dndEnd);
+      setWebhook(p.feishuWebhook ?? '');
+      setWebhookEdit(!(p.feishuWebhook ?? '').trim());
     });
     return () => {
       alive = false;
@@ -209,15 +237,65 @@ export function MeScreen() {
 
   /** 推送总开关：即时落库，不关弹窗。 */
   async function onTogglePush(enabled: boolean) {
-    if (!push) return;
+    // 未配 webhook 时不允许开 —— 否则开了开关飞书那边静默无事，比报错更难查
+    if (enabled && !push?.feishuWebhook) {
+      toast('请先填写飞书机器人 Webhook');
+      setPushSheet(true);
+      return;
+    }
     const prev = push;
-    setPush({ ...push, enabled }); // 乐观更新
+    if (prev) setPush({ ...prev, enabled }); // 乐观更新
     try {
       const next = await api.updatePushSettings({ enabled });
       setPush(next);
     } catch (e) {
-      setPush(prev);
+      setPush(prev ?? null);
       toast(e instanceof Error ? e.message : '保存失败，请重试');
+    }
+  }
+
+  /** 保存飞书 Webhook：没配好之前推送开关不给开。 */
+  async function onSaveWebhook() {
+    const v = webhook.trim();
+    if (!v) {
+      toast('请填写飞书机器人 Webhook 地址');
+      return;
+    }
+    if (!v.startsWith('https://open.feishu.cn/open-apis/bot/')) {
+      toast('地址格式不正确，应以 https://open.feishu.cn/open-apis/bot/ 开头');
+      return;
+    }
+    setSavingWebhook(true);
+    try {
+      const next = await api.updatePushSettings({ feishuWebhook: v });
+      setPush(next);
+      setWebhook(next.feishuWebhook ?? '');
+      setWebhookEdit(false);
+      toast('飞书 Webhook 已保存', 'check');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '保存失败，请重试');
+    } finally {
+      setSavingWebhook(false);
+    }
+  }
+
+  /** 发一条测试推送：演示兜底，点一下飞书群立刻收卡片。 */
+  async function onTestPush() {
+    if (testingPush) return;
+    setTestingPush(true);
+    try {
+      const r = await api.sendTestPush();
+      if (r.sentToFeishu) {
+        toast('测试推送已发送，请查看飞书群', 'check');
+      } else {
+        // 未外发要如实说原因，不能让用户以为群里有了
+        const reason = r.skippedReason ? '：' + r.skippedReason : '';
+        toast('App 内已记录，但未发到飞书群' + reason);
+      }
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '发送失败，请重试');
+    } finally {
+      setTestingPush(false);
     }
   }
 
@@ -375,12 +453,22 @@ export function MeScreen() {
                       ...g,
                       rows: g.rows.map((r) => ({ ...r, value: deviceRowValue(r.id) })),
                     }
-                  : g
+                  : g.id === 'push'
+                    ? {
+                        ...g,
+                        // 未配 Webhook 时给出状态提示，开关同时置灰
+                        rows: g.rows.map((r) => ({
+                          ...r,
+                          value: pushReady ? undefined : '未配置 Webhook',
+                        })),
+                      }
+                    : g
               }
               onRowPress={onSettingPress}
               status={g.id === 'device' ? (allConnected ? '已连接' : undefined) : undefined}
               rowSwitch={g.id === 'push' && push ? push.enabled : undefined}
               onRowSwitch={g.id === 'push' ? onTogglePush : undefined}
+              switchDisabled={g.id === 'push' ? !pushReady : undefined}
             />
           ))
         )}
@@ -693,10 +781,10 @@ export function MeScreen() {
               }
             />
             <Field
-              label={devType === 'camera' ? '流名' : '米家设备 did'}
+              label={devType === 'camera' ? '播放地址或流名' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder={devType === 'camera' ? '如 test（推流命令里的流名，需一致）' : '如 959586686（探针脚本可查）'}
+              placeholder={devType === 'camera' ? '如 test 或 http://IP:8080/live/test.m3u8' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>
@@ -731,15 +819,57 @@ export function MeScreen() {
         }}
       />
 
-      {/* App 消息推送：总开关 + 免打扰时段（24 小时制） */}
-      <Sheet visible={pushSheet} onClose={() => setPushSheet(false)} title="App 消息推送">
+      {/* App 消息推送：飞书 Webhook + 总开关 + 免打扰时段（24 小时制） */}
+      <Sheet visible={pushSheet} onClose={() => setPushSheet(false)} title="App 消息推送" tall>
+        <Text style={styles.blockTitle}>飞书机器人 Webhook</Text>
+        <Text style={styles.pushHint}>
+          推送会以卡片形式发到飞书群。请在飞书群「设置 → 群机器人」添加自定义机器人后，
+          把 Webhook 地址填在这里。未配置时无法开启推送。
+        </Text>
+        {pushReady && !webhookEdit ? (
+          <View style={styles.webhookRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.webhookMasked}>
+                {String(push?.feishuWebhook ?? '').replace(/\/hook\/(.{8}).+$/, '/hook/$1…')}
+              </Text>
+              <Text style={styles.webhookOk}>✓ 已配置</Text>
+            </View>
+            <GhostButton label="修改" onPress={() => setWebhookEdit(true)} />
+          </View>
+        ) : (
+          <>
+            <Field
+              label="Webhook 地址"
+              value={webhook}
+              onChangeText={setWebhook}
+              placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..."
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            <PrimaryButton
+              label="保存 Webhook"
+              style={{ marginTop: 10 }}
+              loading={savingWebhook}
+              onPress={onSaveWebhook}
+            />
+          </>
+        )}
+
+        {pushReady ? (
+          <View style={{ marginTop: 14 }}>
+            <GhostButton label={testingPush ? '发送中…' : '发送测试推送'} onPress={onTestPush} />
+          </View>
+        ) : null}
+
+        <Text style={[styles.blockTitle, { marginTop: 20 }]}>接收推送</Text>
         <View style={styles.listCardFlat}>
           <View style={[styles.listRow, styles.listRowBorder]}>
             <View style={styles.listIc}>
               <Icon name="bell" size={18} color={colors.brandDeep} />
             </View>
             <Text style={styles.listLabel}>接收推送</Text>
-            <Toggle value={!!push?.enabled} onChange={onTogglePush} />
+            <Toggle value={!!push?.enabled} onChange={onTogglePush} disabled={!pushReady} />
           </View>
         </View>
 
@@ -809,6 +939,7 @@ function SettingsGroup({
   status,
   rowSwitch,
   onRowSwitch,
+  switchDisabled,
 }: {
   group: SettingGroup;
   onRowPress: (row: SettingRow) => void;
@@ -817,6 +948,8 @@ function SettingsGroup({
   /** 行内开关的当前值（只作用于 kind=switch 的行）。 */
   rowSwitch?: boolean;
   onRowSwitch?: (v: boolean) => void;
+  /** 行内开关禁用态（如未配飞书 Webhook 时的推送开关）。 */
+  switchDisabled?: boolean;
 }) {
   return (
     <>
@@ -830,6 +963,7 @@ function SettingsGroup({
             onPress={() => onRowPress(r)}
             switchOn={r.kind === 'switch' ? rowSwitch : undefined}
             onSwitch={r.kind === 'switch' ? onRowSwitch : undefined}
+            switchDisabled={r.kind === 'switch' ? switchDisabled : undefined}
           />
         ))}
       </Card>
@@ -843,12 +977,14 @@ function SettingItem({
   onPress,
   switchOn,
   onSwitch,
+  switchDisabled,
 }: {
   row: SettingRow;
   last: boolean;
   onPress: () => void;
   switchOn?: boolean;
   onSwitch?: (v: boolean) => void;
+  switchDisabled?: boolean;
 }) {
   return (
     <View style={[styles.listRow, !last && styles.listRowBorder]}>
@@ -861,7 +997,7 @@ function SettingItem({
         {row.value ? <Text style={styles.listVal}>{row.value}</Text> : null}
       </TouchableOpacity>
       {onSwitch !== undefined ? (
-        <Toggle value={!!switchOn} onChange={onSwitch} />
+        <Toggle value={!!switchOn} onChange={onSwitch} disabled={!!switchDisabled} />
       ) : (
         <TouchableOpacity style={styles.chev} activeOpacity={0.6} onPress={onPress} hitSlop={8}>
           <Icon name="chevron-right" size={16} color={colors.ink3} strokeWidth={2} />
@@ -972,6 +1108,17 @@ const styles = StyleSheet.create({
   soonText: { fontSize: 12, fontWeight: '700', color: '#E8622A' },
   aboutDesc: { fontSize: 13, color: colors.ink2, marginTop: 12, lineHeight: 20, textAlign: 'center' },
   pushHint: { fontSize: 12, color: colors.ink3, marginBottom: 12, lineHeight: 18 },
+  webhookRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.brandTint,
+    borderRadius: radius.md,
+    padding: 12,
+    marginBottom: 6,
+  },
+  webhookMasked: { fontSize: 12, fontWeight: '700', color: colors.ink },
+  webhookOk: { fontSize: 11, color: colors.brandDeep, marginTop: 3, fontWeight: '600' },
 
   mgRow: {
     flexDirection: 'row',

@@ -73,13 +73,27 @@ export function Chip({ label, tone = 'sand' }: { label: string; tone?: 'sand' | 
 export function Toggle({
   value,
   onChange,
+  disabled = false,
 }: {
   value: boolean;
   onChange: (v: boolean) => void;
+  /** 禁用时置灰且不可点（如「未配置飞书 Webhook」时的推送开关）。 */
+  disabled?: boolean;
 }) {
   return (
-    <TouchableOpacity activeOpacity={0.8} onPress={() => onChange(!value)} hitSlop={8}>
-      <View style={[styles.toggle, value ? styles.toggleOn : styles.toggleOff]}>
+    <TouchableOpacity
+      activeOpacity={0.8}
+      onPress={() => !disabled && onChange(!value)}
+      hitSlop={8}
+      disabled={disabled}
+    >
+      <View
+        style={[
+          styles.toggle,
+          value ? styles.toggleOn : styles.toggleOff,
+          disabled && styles.toggleDisabled,
+        ]}
+      >
         <View style={[styles.knob, value ? styles.knobOn : styles.knobOff]} />
       </View>
     </TouchableOpacity>
@@ -131,6 +145,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   toggleOn: { backgroundColor: colors.brand },
+  toggleDisabled: { opacity: 0.4 },
   toggleOff: { backgroundColor: colors.ink3 },
   knob: { width: 20, height: 20, borderRadius: 10, backgroundColor: colors.card },
   knobOn: { alignSelf: 'flex-end' },
