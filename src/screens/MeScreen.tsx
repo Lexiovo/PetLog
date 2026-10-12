@@ -284,8 +284,14 @@ export function MeScreen() {
     if (testingPush) return;
     setTestingPush(true);
     try {
-      await api.sendTestPush();
-      toast('测试推送已发送，请查看飞书群', 'check');
+      const r = await api.sendTestPush();
+      if (r.sentToFeishu) {
+        toast('测试推送已发送，请查看飞书群', 'check');
+      } else {
+        // 未外发要如实说原因，不能让用户以为群里有了
+        const reason = r.skippedReason ? '：' + r.skippedReason : '';
+        toast('App 内已记录，但未发到飞书群' + reason);
+      }
     } catch (e) {
       toast(e instanceof Error ? e.message : '发送失败，请重试');
     } finally {

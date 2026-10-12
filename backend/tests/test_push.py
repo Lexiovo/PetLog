@@ -263,3 +263,41 @@ def test_alert_digest_push(client, demo_headers, fake_feishu):
     # 卡片带「打开 App 查看」按钮（自定义机器人发不了视频，只能引导进 App）
     actions = [e for e in card["elements"] if e.get("tag") == "action"]
     assert actions, "卡片应带操作按钮"
+
+
+# ---------------------------------------------------------------- 如实上报
+def test_test_push_reports_actual_send_not_switch_state(client, demo_headers, fake_feishu):
+    """sentToFeishu 必须反映「真的尝试外发了」，不能拿开关状态冒充。
+
+    实测踩到过：免打扰时段内接口返回 sentToFeishu=true，但飞书其实被拦住了 ——
+    前端会提示「已发送到飞书群」而群里没有，比报错更难查。
+    """
+    url = "https://open.feishu.cn/open-apis/bot/v2/hook/honest"
+
+    # 开关开着 + 配了 webhook，但落在免打扰 → 应 sentToFeishu=False + 给出原因
+    from datetime import datetime
+
+    now = datetime.now()
+    _set_user_push(client, demo_headers,
+                   enabled=True, feishuWebhook=url,
+                   dndStart=f"{now.hour:02d}:{now.minute:02d}",
+                   dndEnd=f"{(now.hour + 1) % 24:02d}:{now.minute:02d}")
+    r = client.post("/api/notifications/test", headers=demo_headers).json()
+    assert r["sentToFeishu"] is False
+    assert r["skippedReason"] == "当前处于免打扰时段"
+    assert fake_feishu.sent == []
+
+    # 关掉总开关 → 同样如实上报
+    _set_user_push(client, demo_headers,
+                   enabled=False, feishuWebhook=url, dndStart="00:00", dndEnd="00:00")
+    r = client.post("/api/notifications/test", headers=demo_headers).json()
+    assert r["sentToFeishu"] is False
+    assert r["skippedReason"] == "推送总开关已关闭"
+
+    # 三门禁全过 → 才是真的外发
+    _set_user_push(client, demo_headers,
+                   enabled=True, feishuWebhook=url, dndStart="00:00", dndEnd="00:00")
+    r = client.post("/api/notifications/test", headers=demo_headers).json()
+    assert r["sentToFeishu"] is True
+    assert r["skippedReason"] is None
+    assert len(fake_feishu.sent) == 1

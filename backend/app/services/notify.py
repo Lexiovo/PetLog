@@ -101,13 +101,18 @@ async def send_push(
     desc: str = "",
     tone: str = "brand",
     icon: str = "bell",
-) -> Notification:
-    """写一条 App 内消息，并在满足条件时外发飞书。"""
+) -> tuple[Notification, bool]:
+    """写一条 App 内消息，并在满足条件时外发飞书。
+
+    返回 (通知行, 是否真的尝试外发飞书) —— 第二个值供调用方如实回传给前端，
+    不要用 user.push_enabled 之类的中间态冒充「已发送」。
+    """
     item = _save(db, user, title, desc, tone, icon)
     # 外发三重门禁：配了 webhook + 总开关开 + 不在免打扰
-    if user.feishu_webhook and user.push_enabled and not _in_dnd(user):
-        await _send_feishu(user.feishu_webhook, title, desc, icon)
-    return item
+    if not (user.feishu_webhook and user.push_enabled and not _in_dnd(user)):
+        return item, False
+    await _send_feishu(user.feishu_webhook, title, desc, icon)
+    return item, True
 
 
 def save_only(db, user: User, title: str, desc: str = "", tone: str = "brand", icon: str = "bell") -> Notification:
@@ -129,15 +134,17 @@ def send_push_sync(
     desc: str = "",
     tone: str = "brand",
     icon: str = "bell",
-) -> Notification:
+) -> tuple[Notification, bool]:
     """同步版：供 sync 路由/服务用（ffmpeg 等重活不能写成 async）。
 
-    落库在当前线程完成；飞书外发丢回事件循环，**不阻塞调用方**。
+    落库在当前线程完成；飞书外发不阻塞调用方。
+    返回 (通知行, 是否真的尝试外发飞书)。
     """
     item = _save(db, user, title, desc, tone, icon)
-    if user.feishu_webhook and user.push_enabled and not _in_dnd(user):
-        _fire_and_forget(_send_feishu(user.feishu_webhook, title, desc, icon))
-    return item
+    if not (user.feishu_webhook and user.push_enabled and not _in_dnd(user)):
+        return item, False
+    _fire_and_forget(_send_feishu(user.feishu_webhook, title, desc, icon))
+    return item, True
 
 
 def _fire_and_forget(coro) -> None:

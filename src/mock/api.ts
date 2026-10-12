@@ -312,11 +312,14 @@ export const api = {
     return read<PushSettings>(() => store.state.push ?? db.pushSettings);
   },
 
-  /** 发一条测试推送（演示兜底：飞书群立刻收卡片）。 */
-  async sendTestPush(): Promise<void> {
+  /**
+   * 发一条测试推送（演示兜底：飞书群立刻收卡片）。
+   * 返回是否真的外发到飞书 + 未外发的原因 —— 免打扰/开关关时如实告知，
+   * 不能让前端弹「已发送」而群里没有。
+   */
+  async sendTestPush(): Promise<{ sentToFeishu: boolean; skippedReason?: string | null }> {
     if (isRemote()) {
-      await httpJson('/api/notifications/test', 'POST');
-      return;
+      return httpJson('/api/notifications/test', 'POST');
     }
     await store.ready;
     store.pushNotification({
@@ -326,6 +329,7 @@ export const api = {
       time: '刚刚',
       tone: 'brand',
     });
+    return { sentToFeishu: true };
   },
   async updatePushSettings(patch: Partial<PushSettings>): Promise<PushSettings> {
     if (isRemote()) return httpJson<PushSettings>('/api/settings/push', 'PATCH', patch);
