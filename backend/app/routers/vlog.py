@@ -288,7 +288,10 @@ def list_vlogs(
         .order_by(VlogRecord.date.desc(), VlogRecord.created_at.desc())
         .all()
     )
-    return [_record_out(r, is_featured=(i == 0)) for i, r in enumerate(rows)]
+    # 数据库可能留有旧 Pod 临时盘上的记录；文件不存在时不展示失效播放项。
+    user_dir = _vlog_dir(str(user.id))
+    available = [r for r in rows if r.video_name and (user_dir / r.video_name).is_file()]
+    return [_record_out(r, is_featured=(i == 0)) for i, r in enumerate(available)]
 
 
 @router.patch("/vlogs/{vlog_id}", response_model=VlogRecordOut)
