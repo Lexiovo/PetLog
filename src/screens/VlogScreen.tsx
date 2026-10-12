@@ -220,7 +220,7 @@ export function VlogScreen() {
                 {/* 封面：有集锦视频铺真视频（静音循环），没有则用样式占位 */}
                 {heroVideoUrl ? (
                   <VideoView
-                    style={StyleSheet.absoluteFill}
+                    style={styles.videoFill}
                     player={heroPlayer}
                     contentFit="cover"
                     nativeControls={false}
@@ -306,7 +306,7 @@ export function VlogScreen() {
           <View style={[styles.player, { zIndex: 1 }]}>
             <View style={styles.playerStage}>
               <VideoView
-                style={StyleSheet.absoluteFill}
+                style={styles.videoFill}
                 player={player}
                 contentFit="contain"
                 nativeControls
@@ -596,6 +596,15 @@ const styles = StyleSheet.create({
     backgroundColor: '#2D2822',
     overflow: 'hidden',
     marginBottom: 12,
+  },
+  videoFill: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    width: '100%',
+    height: '100%',
   },
   playerTitle: { fontSize: 16, fontWeight: '800', color: colors.ink },
   playerMeta: { fontSize: 12, color: colors.ink3, marginTop: 3 },
