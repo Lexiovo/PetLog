@@ -14,12 +14,12 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user
+from ..auth import get_current_user, get_current_user_media
 from ..config import settings
 from ..db import get_db
 from ..models import User, VlogRecord
 from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut, VlogRecordOut
-from ..services import behavior_pipeline, cat_monitor, notify, video_editor
+from ..services import behavior_pipeline, bgm, cat_monitor, notify, video_editor
 from ..services.ownership import get_owned_pet
 from ..services.video_editor import vlog_dir as _vlog_dir  # 账号目录（与 seed 共用）
 from ..services.video_editor import vlog_root as _vlog_root
@@ -220,14 +220,20 @@ def generate_vlog(
         video_url = f"/api/vlog/video/{user.id}/{output_name}"
         total_sec = vlog_result["total_sec"]
         clips = vlog_result["clips"]
+        bgm_mood = vlog_result.get("bgm_mood", "none")
+        bgm_label = bgm.MOODS.get(bgm_mood, "")
+        desc = _generate_desc(clips)
+        if add_bgm and bgm_label:
+            desc = f"{desc} 配乐：{bgm_label}"
 
         vlog_meta = {
             "title": f"今日精彩集锦 · {len(clips)} 个片段",
             "date": _date_label(run.day),
             "durationSec": total_sec,
-            "desc": _generate_desc(clips),
+            "desc": desc,
             "cover": "🎬",
             "clips": clips,
+            "bgmMood": bgm_mood,
         }
 
         # 持久化往期回放记录（账号归属）
@@ -341,8 +347,11 @@ def delete_vlog(
 
 
 @router.get("/vlog/video/{user_id}/{filename}")
-async def get_video(user_id: str, filename: str, user: User = Depends(get_current_user)):
-    """服务生成的集锦视频文件（账号隔离：只能取自己的）"""
+async def get_video(user_id: str, filename: str, user: User = Depends(get_current_user_media)):
+    """服务生成的集锦视频文件（账号隔离：只能取自己的）。
+
+    鉴权兼容两种通道：Bearer 头（原生播放器）/ ?token= 查询串（web <video> 带不了头）。
+    """
     if str(user.id) != user_id:
         raise HTTPException(status_code=404, detail="视频不存在")  # 不泄露他人资源是否存在
     # resolve 后限定在该账号目录内：拦截 ".." 与任何穿越拼接
