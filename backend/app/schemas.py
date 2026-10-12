@@ -376,17 +376,21 @@ class UserUpdateIn(CamelModel):
 
 
 class PushSettingsOut(CamelModel):
-    """App 消息推送偏好。dnd_start/dnd_end 为 24 小时制 HH:mm，跨零点合法（23:00→07:00）。"""
+    """App 消息推送偏好。dnd_start/dnd_end 为 24 小时制 HH:mm，跨零点合法（23:00→07:00）。
+    feishu_webhook 为空表示未配置 —— 飞书外发跳过，App 内消息仍写。"""
 
     enabled: bool = True
     dnd_start: str = Field("23:00", alias="dndStart")
     dnd_end: str = Field("07:00", alias="dndEnd")
+    feishu_webhook: str = Field("", alias="feishuWebhook")
 
 
 class PushSettingsIn(CamelModel):
     enabled: Optional[bool] = None
     dnd_start: Optional[str] = Field(None, alias="dndStart")
     dnd_end: Optional[str] = Field(None, alias="dndEnd")
+    # 字段级 PATCH：只改传了的；传空串表示清空 webhook
+    feishu_webhook: Optional[str] = Field(None, alias="feishuWebhook")
 
 
 class AuthSessionOut(CamelModel):

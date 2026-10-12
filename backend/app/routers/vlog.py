@@ -19,7 +19,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import User
 from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut
-from ..services import behavior_pipeline, cat_monitor, video_editor
+from ..services import behavior_pipeline, cat_monitor, notify, video_editor
 from ..services.ownership import get_owned_pet
 
 logger = logging.getLogger("petlog.vlog")
@@ -228,6 +228,14 @@ def generate_vlog(
         logger.info(
             f"Vlog 生成完成: {output_name}, {total_sec:.0f}s, {len(clips)}片段, "
             f"耗时{time.time() - t0:.0f}s"
+        )
+        # 生成完成自动推送（App 内消息 + 条件外发飞书；受开关/webhook/免打扰统一门禁）
+        notify.send_push_sync(
+            db, user,
+            title="🎬 今日 Vlog 已生成",
+            desc=(f"「{vlog_meta['title']}」精彩集锦 · {len(clips)} 个片段 · "
+                  f"{int(total_sec)}s，快打开 PetLog 看看吧～"),
+            tone="brand", icon="film",
         )
         return VlogGenerateOut(
             clips=clips,
