@@ -98,3 +98,7 @@ ls -lh /app/data/vlogs/usr_demo/
 ```
 
 `df -T` 应显示 `/app/data` 的 共享存储 挂载；确认旧 MP4 已复制，再发布新后端镜像。其他账号按相同目录结构复制。历史记录对应的 MP4 若早已丢失，只能重新生成；后端会从可播放列表中隐藏这类失效记录，数据库记录本身不删除。
+
+## 7. 后端镜像快速构建
+
+内部部署平台 当前的“全局缓存”只覆盖 pip/npm 等目录，镜像构建命令没有开启 Kaniko 层缓存。`backend/Dockerfile` 因此固定复用已成功构建、包含 ffmpeg 和现有 Python 依赖的 `petlog-api:staging-REDACTED`，后续构建只校验依赖并复制应用代码，不再执行 `apt-get`。这份基础镜像需保留在 内部镜像仓库 中；若修改 `backend/requirements.txt`，先准备包含新依赖的基础镜像并更新 Dockerfile 的 `FROM`，构建时的离线依赖检查会阻止缺包镜像上线。
