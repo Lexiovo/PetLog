@@ -185,3 +185,118 @@ def seed_if_empty(db: Session) -> None:
 
     db.commit()
     _ = now_hm  # 时间线种子用固定 HH:mm，与前端 data.ts 一致
+
+
+# ─── 往期回放种子：旧测试视频（test2.mp4）→ 2026-10-09 集锦 ─────────────────
+# 账号归属 demo@petlog.app（测试素材的账号归属）。幂等：已有当日记录则跳过。
+# 启动时后台线程调用（不阻塞启动/健康检查）；视频落 <VLOG_OUTPUT_DIR>/<user_id>/。
+HISTORY_RECORD_DATE = "2026-10-09"
+
+
+def ensure_demo_vlog_history(db: Session, force: bool = False, email: str = "demo@petlog.app") -> str:
+    """生成 10月9日 往期回放（幂等）。返回状态描述供日志/CLI 展示。"""
+    from pathlib import Path
+
+    from .config import settings as _settings
+    from .services import behavior_pipeline, cat_monitor, llm_budget, segmenter, video_editor, vision
+
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if user is None:
+        return f"账号不存在: {email}"
+
+    existing = (
+        db.query(models.VlogRecord)
+        .filter(
+            models.VlogRecord.user_id == str(user.id),
+            models.VlogRecord.date == HISTORY_RECORD_DATE,
+        )
+        .first()
+    )
+    if existing and not force:
+        return f"已存在 {HISTORY_RECORD_DATE} 往期回放（{existing.title}），跳过"
+
+    video = Path(__file__).resolve().parent.parent / "videos" / "test2.mp4"
+    if not video.is_file():
+        return "未找到 test2.mp4，跳过往期回放生成"
+
+    # 旧测试视频是连续录像 → 连续模式切段
+    sources = behavior_pipeline.discover_sources([str(video)], clip_mode=False)
+    segments: list[dict] = []
+    key_points: list[dict] = []
+    for source in sources:
+        samples = vision.scan_video(source["path"])
+        if not samples:
+            continue
+        segs, kps = segmenter.segmentize(samples, clip_mode=False)
+        for seg in segs:
+            behavior_pipeline._enrich_segment(seg, source, samples[-1].t)
+        for kp in kps:
+            behavior_pipeline._enrich_key_point(kp, source)
+        segments.extend(segs)
+        key_points.extend(kps)
+    if not segments:
+        return "test2.mp4 未识别到活动段落"
+    segments.sort(key=lambda s: s["start_sec"])
+    key_points.sort(key=lambda k: k["t"])
+
+    # LLM 打标（有 key 才调，预算内；失败自动降级规则标注）
+    llm_calls = 0
+    if _settings.MIMO_API_KEY:
+        selected = llm_budget.select_segments_for_llm(segments, key_points)
+        frames_by_seg: dict[str, list[str]] = {}
+        import shutil
+        import tempfile
+
+        tmp = tempfile.mkdtemp(prefix="petlog_seed_vlog_")
+        try:
+            for seg, _bucket in selected:
+                v_base = seg.get("video_base_sec", 0)
+                start, end = seg["start_sec"] - v_base, seg["end_sec"] - v_base
+                n = _settings.LLM_FRAMES_PER_CALL
+                stamps = (
+                    [start + (end - start) * (i + 1) / (n + 1) for i in range(n)]
+                    if end > start
+                    else [start]
+                )
+                paths = vision.extract_frames_at(seg["video_path"], stamps, out_dir=tmp)
+                frames_by_seg[seg["id"]] = [cat_monitor.encode_frame(p) for _, p in paths]
+            llm_calls, _ = cat_monitor.label_segments(
+                segments,
+                selected,
+                frames_by_seg,
+                acquire=lambda seg, bucket: llm_budget.try_acquire(db, bucket),
+                release=lambda bucket: llm_budget.release(db, bucket),
+            )
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        db.commit()
+
+    # 剪辑出片（落账号目录）+ 落往期回放记录
+    user_dir = video_editor.vlog_dir(str(user.id))
+    output_name = f"vlog_{HISTORY_RECORD_DATE.replace('-', '')}_test2.mp4"
+    vlog = video_editor.generate_daily_vlog(
+        segments, key_points, str(user_dir),
+        fallback_video=str(video), output_name=output_name,
+    )
+    clips = vlog["clips"]
+    behaviors = "、".join(sorted({c.get("behavior", "") for c in clips if c.get("behavior")})) or "日常片段"
+    pet = db.query(models.Pet).filter(models.Pet.user_id == str(user.id)).first()
+
+    record = models.VlogRecord(
+        user_id=str(user.id),
+        pet_id=pet.id if pet else "",
+        date=HISTORY_RECORD_DATE,
+        title=f"10月9日 · 精彩集锦 · {len(clips)} 个片段",
+        desc=f"精彩片段 {len(clips)} 个，共 {vlog['total_sec']:.0f}s，包含{behaviors}~",
+        duration_sec=vlog["total_sec"],
+        clip_count=len(clips),
+        clips=clips,
+        video_name=output_name,
+        created_at=datetime.now().isoformat(timespec="seconds"),
+    )
+    db.add(record)
+    db.commit()
+    return (
+        f"已生成 {HISTORY_RECORD_DATE} 往期回放: {user_dir / output_name} "
+        f"({vlog['total_sec']:.0f}s, {len(clips)} 片段, LLM {llm_calls} 次)"
+    )

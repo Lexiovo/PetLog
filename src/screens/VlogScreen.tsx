@@ -47,6 +47,20 @@ export function VlogScreen() {
     p.muted = false;
   });
 
+  // hero 封面：有集锦视频时铺真视频（静音循环预览），替代原来的样式占位封面
+  const heroData = generatedVlog ?? featured.data ?? null;
+  const heroVideoUrl = generatedVideoUrl ?? heroData?.videoUrl ?? null;
+  const heroPlayer = useVideoPlayer(null, (p) => {
+    p.loop = true;
+    p.muted = true;
+  });
+  useEffect(() => {
+    if (heroVideoUrl) {
+      heroPlayer.replace(heroVideoUrl);
+      heroPlayer.play();
+    }
+  }, [heroVideoUrl, heroPlayer]);
+
   /**
    * 生成每日精彩集锦（调后端，读行为分析快照 + ffmpeg 剪辑）
    * 不限生成次数；未分析时后端 409 → 提示先做 AI 分析
@@ -90,7 +104,7 @@ export function VlogScreen() {
   const list = history.data ?? [];
 
   async function onTogglePush(v: Vlog) {
-    await api.toggleVlogPushed(v.id);
+    await api.toggleVlogPushed(v.id, !v.pushed);
     setActionOn(null);
     refresh();
     toast(v.pushed ? '已取消推送' : '已推送到 App 消息', 'share');
@@ -128,27 +142,38 @@ export function VlogScreen() {
         <SectionTitle title="今日精选" doodle />
         {(() => {
           const hasGenerated = !!generatedVlog;
-          const heroData = generatedVlog ?? featured.data;
           if (featured.loading && !heroData) {
             return <Skeleton height={200} style={{ borderRadius: radius.lg, marginBottom: 14 }} />;
           }
           if (!heroData) return null;
           return (
-            <TouchableOpacity activeOpacity={0.9} onPress={() => {
-              if (!hasGenerated || !generatedVideoUrl) {
-                toast('请先生成精彩集锦', 'sparkles');
-                return;
-              }
-              player.replace(generatedVideoUrl);
-              setPlaying(heroData);
-              player.play();
-            }}>
+            <TouchableOpacity
+              activeOpacity={0.9}
+              onPress={() => {
+                if (!heroVideoUrl) {
+                  toast('请先生成精彩集锦', 'sparkles');
+                  return;
+                }
+                player.replace(heroVideoUrl);
+                setPlaying(heroData);
+                player.play();
+              }}
+            >
               <View style={styles.hero}>
+                {/* 封面：有集锦视频铺真视频（静音循环），没有则用样式占位 */}
+                {heroVideoUrl ? (
+                  <VideoView
+                    style={StyleSheet.absoluteFill}
+                    player={heroPlayer}
+                    contentFit="cover"
+                    nativeControls={false}
+                  />
+                ) : null}
                 <View style={styles.autoBadge}>
                   <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
                   <Text style={styles.autoBadgeText}>{hasGenerated ? 'AI 生成集锦' : '今日自动整理'}</Text>
                 </View>
-                {hasGenerated && (
+                {heroData.durationSec > 0 && (
                   <View style={styles.dur}>
                     <Text style={styles.durText}>{fmtDur(heroData.durationSec)}</Text>
                   </View>
@@ -157,7 +182,7 @@ export function VlogScreen() {
                   <PlayGlyph size={22} color={colors.brandDeep} />
                 </View>
                 <Text style={styles.heroTitle}>{heroData.title}</Text>
-                {hasGenerated && heroData.desc ? <Text style={styles.heroDesc}>{heroData.desc}</Text> : null}
+                {heroData.desc ? <Text style={styles.heroDesc}>{heroData.desc}</Text> : null}
               </View>
             </TouchableOpacity>
           );

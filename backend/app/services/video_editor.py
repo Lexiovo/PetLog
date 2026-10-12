@@ -14,6 +14,24 @@ from ..config import settings
 logger = logging.getLogger("petlog.video_editor")
 
 
+def vlog_root() -> Path:
+    """集锦产物根目录：VLOG_OUTPUT_DIR（容器 /app/data/vlogs，数据盘持久化）；
+    未配置则 backend/output/（本地开发）。"""
+    if settings.VLOG_OUTPUT_DIR:
+        root = Path(settings.VLOG_OUTPUT_DIR)
+    else:
+        root = Path(__file__).resolve().parent.parent.parent / "output"
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def vlog_dir(user_id: str) -> Path:
+    """按账号分目录（账号隔离）：<root>/<user_id>/"""
+    d = vlog_root() / str(user_id)
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def _run_ffmpeg(args: list[str]) -> None:
     """执行 ffmpeg 命令，失败抛异常"""
     result = subprocess.run(args, capture_output=True, text=True)

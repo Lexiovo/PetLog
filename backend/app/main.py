@@ -1,5 +1,6 @@
 """PetLog 后端入口：FastAPI + CORS + 路由 + 种子。"""
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -9,9 +10,24 @@ from .config import settings
 from .db import Base, SessionLocal, engine
 from .migrate import migrate_schema
 from .routers import ai_tools, auth, care, devices, health, live, mi, notifications, pets, vlog
-from .seed import seed_if_empty
+from .seed import ensure_demo_vlog_history, seed_if_empty
 
 logger = logging.getLogger("petlog")
+
+
+def _seed_vlog_history_background() -> None:
+    """往期回放种子（10月9日 test2 集锦）——后台线程补，不阻塞启动/健康检查。
+
+    幂等：记录已存在即跳过；视频落 <VLOG_OUTPUT_DIR>/<user_id>/（数据盘持久化）。
+    """
+    db = SessionLocal()
+    try:
+        msg = ensure_demo_vlog_history(db)
+        logger.info(f"往期回放种子: {msg}")
+    except Exception as e:  # 种子失败不拖垮启动
+        logger.warning(f"往期回放种子失败（可忽略，或手动跑 scripts/seed_vlog_history）: {e}")
+    finally:
+        db.close()
 
 
 @asynccontextmanager
@@ -23,6 +39,8 @@ async def lifespan(app: FastAPI):
         seed_if_empty(db)
     finally:
         db.close()
+    if settings.DEMO_VLOG_HISTORY_SEED != "0":
+        threading.Thread(target=_seed_vlog_history_background, daemon=True).start()
     if settings.JWT_SECRET == "dev-secret-REDACTED":
         # 泄漏默认密钥 = 任何人可伪造登录 token；部署平台必须覆盖 JWT_SECRET
         logger.warning("⚠️ JWT_SECRET 仍是默认值！生产环境必须通过环境变量覆盖（见 docs/deploy.md）")

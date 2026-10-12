@@ -54,12 +54,12 @@ BEHAVIOR_PROMPT = """你是一个智能宠物监控系统的AI分析模块。任
 3=必收录（异常或非常高光，如摔倒、呕吐、双猫打闹高潮）
 
 ## 描述 (description)
-不超过 12 字的动作概括，例如「凑近镜头嗅闻」「双猫互相理毛」。
+不超过 8 字的动作概括，例如「凑近镜头张望」「双猫互相理毛」。
 不要出现时间、日期、"视频/画面中"等字样。
 
 ## 输出
 只输出纯JSON，behavior字段必须是上述代号之一：
-{"behavior":"代号","category":"normal/abnormal","confidence":0-1,"description":"≤12字概括","alert":bool,"alert_level":"info/warning/critical","highlight_score":0-3}"""
+{"behavior":"代号","category":"normal/abnormal","confidence":0-1,"description":"≤8字概括","alert":bool,"alert_level":"info/warning/critical","highlight_score":0-3}"""
 
 # ─── 远程干预策略 ─────────────────────────────────────────────────────────
 INTERVENTION_MAP = {
