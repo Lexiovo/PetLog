@@ -241,6 +241,31 @@ class AnalysisRun(Base):
     finished_at: Mapped[str] = mapped_column(String(40), default="")
 
 
+class VlogRecord(Base):
+    """往期回放记录 — 生成过的集锦持久化（账号隔离，VlogScreen 历史列表数据源）。
+
+    视频文件落在 <VLOG_OUTPUT_DIR>/<user_id>/ 下（数据盘挂载，持久化）；
+    video_name 只存文件名，读取时按 user_id 定位，鉴权后服务。
+    """
+
+    __tablename__ = "vlog_records"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: uid("vlog"))
+    user_id: Mapped[str] = mapped_column(String(40), index=True)  # 归属账号（账号隔离）
+    pet_id: Mapped[str] = mapped_column(String(40), ForeignKey("pets.id"), index=True)
+    date: Mapped[str] = mapped_column(String(10), index=True)  # YYYY-MM-DD（回放日期）
+    title: Mapped[str] = mapped_column(String(120), default="")
+    desc: Mapped[str] = mapped_column(String(300), default="")
+    duration_sec: Mapped[float] = mapped_column(Float, default=0)
+    clip_count: Mapped[int] = mapped_column(Integer, default=0)
+    clips: Mapped[dict] = mapped_column(JSON, default=list)
+    video_name: Mapped[str] = mapped_column(String(200), default="")  # <user_id>/ 下的文件名
+    cover: Mapped[str] = mapped_column(String(10), default="🎬")
+    pushed: Mapped[bool] = mapped_column(Boolean, default=False)
+    featured: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[str] = mapped_column(String(40), default="")
+
+
 class CareStatus(Base):
     """宠物行为状态（数据源后续接行为识别模型，先落库）。"""
 

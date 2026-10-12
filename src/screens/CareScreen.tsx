@@ -3,19 +3,18 @@ import {
   ActivityIndicator,
   Image,
   Modal,
-  Pressable,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
-import HlsPlayer from '../components/HlsPlayer';
 import { Card, SectionTitle, Skeleton } from '../components/ui';
 import { ScreenBody } from '../components/Screen';
 import { PetSwitchHeader } from '../components/PetSwitchHeader';
 import { EmptyPetGuide } from '../components/EmptyPetGuide';
 import { AiAlertExplainSheet } from '../components/AiAlertExplainSheet';
 import { AcSettingSheet } from '../components/AcSettingSheet';
+import { CameraStream } from '../components/CameraStream';
 import { Sheet } from '../components/Sheet';
 import { Field, PrimaryButton, Segmented, SheetActions, GhostButton } from '../components/Form';
 import { useToast } from '../components/Toast';
@@ -74,13 +73,28 @@ export function CareScreen() {
   const miAccount = useAsync(() => api.getMiAccount(), [dataVersion], ready);
   const miBound = miAccount.data?.bound === true;
 
-  // 摄像头设备（账号绑定的 camera 类型设备，providerDeviceId 存「流名」）
+  // 摄像头设备：兼容完整 HLS 地址、流名和旧版 JPEG 帧地址。
   const devices = useAsync(() => api.getDevices(), [dataVersion], ready);
   const cameraDevice = (devices.data ?? []).find((d) => d.deviceType === 'camera');
-  const streamName = cameraDevice?.providerDeviceId ?? null;
-  // HLS 视频流地址（走域名，部署后远程可看；本机调试可配 EXPO_PUBLIC_STREAM_BASE_URL 覆盖）
+  const cameraSource = cameraDevice?.providerDeviceId?.trim();
   const streamBase = process.env.EXPO_PUBLIC_STREAM_BASE_URL ?? 'http://staging-petlog-api.srv';
-  const hlsUrl = streamName ? `${streamBase}/live/${streamName}.m3u8` : null;
+  const hlsUrl = cameraSource
+    ? /\.m3u8(?:$|[?#])/i.test(cameraSource)
+      ? cameraSource
+      : !/^https?:\/\//i.test(cameraSource)
+        ? `${streamBase.replace(/\/$/, '')}/live/${encodeURIComponent(cameraSource)}.m3u8`
+        : null
+    : null;
+  const frameUrl = cameraSource && !hlsUrl ? cameraSource : null;
+  const [hlsPlaying, setHlsPlaying] = useState(false);
+
+  // 旧版 JPEG 帧地址继续轮询；HLS 播放器会自行持续拉流。
+  const [frameNonce, setFrameNonce] = useState(0);
+  useEffect(() => {
+    if (!frameUrl) return;
+    const t = setInterval(() => setFrameNonce((n) => n + 1), 1500);
+    return () => clearInterval(t);
+  }, [frameUrl]);
 
   const [acLocal, setAcLocal] = useState<boolean | null>(null);
   const [purifierLocal, setPurifierLocal] = useState<boolean | null>(null);
@@ -179,10 +193,26 @@ export function CareScreen() {
   }
 
   async function onSnapshot() {
+    if (!cameraSource) {
+      toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
+      return;
+    }
     setFlash(true);
     setTimeout(() => setFlash(false), 220);
-    if (!hlsUrl) {
-      toast('未绑定摄像头，先到「我的 → 摄像头管理」添加设备');
+    if (frameUrl && typeof document !== 'undefined') {
+      // 旧版 JPEG 帧地址直接下载当前帧。
+      try {
+        const res = await fetch(`${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${Date.now()}`);
+        const blob = await res.blob();
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast('已抓拍并保存到本地', 'camera');
+      } catch {
+        toast('抓拍失败，请检查摄像头流地址');
+      }
       return;
     }
     // 抓拍当前帧：HLS 流无独立快照接口，从 <video> 元素截帧（Web 端）
@@ -190,7 +220,7 @@ export function CareScreen() {
       toast('抓拍暂仅支持 Web 端');
       return;
     }
-    const video = document.querySelector('video') as HTMLVideoElement | null;
+    const video = document.querySelector('video[data-petlog-camera-stream]') as HTMLVideoElement | null;
     if (!video || video.videoWidth === 0) {
       toast('视频尚未开始播放，请稍后再试');
       return;
@@ -199,14 +229,18 @@ export function CareScreen() {
       const canvas = document.createElement('canvas');
       canvas.width = video.videoWidth;
       canvas.height = video.videoHeight;
-      canvas.getContext('2d')?.drawImage(video, 0, 0);
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('无法创建截图画布');
+      context.drawImage(video, 0, 0);
       const a = document.createElement('a');
       a.href = canvas.toDataURL('image/jpeg', 0.92);
       a.download = `PetLog-抓拍-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '')}.jpg`;
       a.click();
       toast('已抓拍并保存到本地', 'camera');
-    } catch {
-      toast('抓拍失败，请稍后再试');
+    } catch (error) {
+      toast(error instanceof DOMException && error.name === 'SecurityError'
+        ? '抓拍失败：视频服务需要允许跨域读取'
+        : '抓拍失败，请稍后再试');
     }
   }
 
@@ -238,25 +272,31 @@ export function CareScreen() {
     <>
       <PetSwitchHeader />
       <ScreenBody>
-        {/* 实时画面（绑定摄像头的帧流轮询） */}
+        {/* 实时画面：HLS 直播或旧版 JPEG 帧流 */}
         <View style={styles.live}>
           <View style={styles.camLabel}>
             <Icon name="camera" size={13} color="#FFFFFF" strokeWidth={1.9} />
             <Text style={styles.camLabelText}>{cameraDevice?.displayName ?? '客厅摄像头'}</Text>
           </View>
-          {hlsUrl ? (
+          {(frameUrl || (hlsUrl && hlsPlaying)) ? (
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
               <Text style={styles.liveBadgeText}>LIVE</Text>
             </View>
           ) : (
             <View style={styles.liveBadge}>
-              <Text style={styles.liveBadgeText}>未连接</Text>
+              <Text style={styles.liveBadgeText}>{cameraSource ? '连接中' : '未连接'}</Text>
             </View>
           )}
-          {hlsUrl ? (
-            <HlsPlayer src={hlsUrl} style={styles.liveImg} />
-          ) : (
+          {hlsUrl && !fullscreen ? (
+            <CameraStream key={hlsUrl} uri={hlsUrl} style={styles.liveImg} fit="cover" onPlayingChange={setHlsPlaying} />
+          ) : frameUrl ? (
+            <Image
+              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
+              style={styles.liveImg}
+              resizeMode="cover"
+            />
+          ) : !cameraSource ? (
             <View style={styles.liveCenter}>
               <Icon
                 name={talking ? 'mic' : 'camera'}
@@ -268,7 +308,7 @@ export function CareScreen() {
                 {talking ? '对讲中…' : '暂无摄像头，请在「我的」绑定'}
               </Text>
             </View>
-          )}
+          ) : null}
           {flash ? <View style={styles.flash} /> : null}
           <View style={styles.liveCtrl}>
             <CamBtn icon="volume" label="对讲" active={talking} onPress={onTalk} />
@@ -450,17 +490,25 @@ export function CareScreen() {
 
       {/* 全屏播放 */}
       <Modal visible={fullscreen} animationType="fade" onRequestClose={() => setFullscreen(false)}>
-        <Pressable style={styles.fullscreen} onPress={() => setFullscreen(false)}>
+        <View style={styles.fullscreen}>
           {hlsUrl ? (
-            <HlsPlayer src={hlsUrl} style={styles.fullscreenVideo} />
+            <CameraStream key={hlsUrl} uri={hlsUrl} style={styles.fullscreenImg} fit="contain" controls onPlayingChange={setHlsPlaying} />
+          ) : frameUrl ? (
+            <Image
+              source={{ uri: `${frameUrl}${frameUrl.includes('?') ? '&' : '?'}_t=${frameNonce}` }}
+              style={styles.fullscreenImg}
+              resizeMode="contain"
+            />
           ) : (
             <>
               <Icon name="camera" size={64} color="#FFFFFF" strokeWidth={1.4} />
               <Text style={styles.fullscreenHint}>未绑定摄像头</Text>
             </>
           )}
-          <Text style={styles.fullscreenHint}>点击任意处退出全屏</Text>
-        </Pressable>
+          <TouchableOpacity style={styles.fullscreenClose} onPress={() => setFullscreen(false)}>
+            <Text style={styles.fullscreenCloseText}>退出全屏</Text>
+          </TouchableOpacity>
+        </View>
       </Modal>
 
       {/* 全部告警 */}
@@ -732,8 +780,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fullscreenVideo: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
+  fullscreenImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, width: '100%', height: '100%' },
   fullscreenHint: { color: '#FFFFFF', fontSize: 13, marginTop: 12, opacity: 0.7 },
+  fullscreenClose: { position: 'absolute', top: 40, right: 16, padding: 10, backgroundColor: 'rgba(0,0,0,.6)', borderRadius: 8 },
+  fullscreenCloseText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 
   statusStrip: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   statusEmWrap: {

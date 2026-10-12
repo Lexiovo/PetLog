@@ -693,10 +693,10 @@ export function MeScreen() {
               }
             />
             <Field
-              label={devType === 'camera' ? '流名' : '米家设备 did'}
+              label={devType === 'camera' ? '播放地址或流名' : '米家设备 did'}
               value={camUrl}
               onChangeText={setCamUrl}
-              placeholder={devType === 'camera' ? '如 test（推流命令里的流名，需一致）' : '如 959586686（探针脚本可查）'}
+              placeholder={devType === 'camera' ? '如 test 或 http://IP:8080/live/test.m3u8' : '如 959586686（探针脚本可查）'}
               autoFocus
             />
             <SheetActions>

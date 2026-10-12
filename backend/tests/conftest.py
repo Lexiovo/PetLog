@@ -25,6 +25,13 @@ os.environ["DEEPSEEK_API_KEY"] = ""
 os.environ["CLIMATE_AI"] = "rule"
 os.environ["JWT_SECRET"] = "test-secret"
 os.environ["PBKDF2_ITERATIONS"] = "1000"  # 测试提速；生产默认 260000
+# 测试不跑往期回放自补（启动线程会真扫视频/调 LLM/抢 sqlite 锁）
+os.environ["DEMO_VLOG_HISTORY_SEED"] = "0"
+# 测试的集锦产物写临时目录，不污染 backend/output/ 真实产物
+_fd2, _vlog_dir = tempfile.mkstemp(suffix="_vlogs")
+os.close(_fd2)
+os.unlink(_vlog_dir)
+os.environ["VLOG_OUTPUT_DIR"] = _vlog_dir
 
 from app.db import Base, get_db  # noqa: E402
 from app.main import app  # noqa: E402

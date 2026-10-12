@@ -113,22 +113,36 @@ def map_behavior(behavior: str, description: str = "") -> tuple[str, str, str]:
 _TIME_IN_TEXT_RE = re.compile(r"\d{1,2}[:：]\d{2}")
 
 
-def build_act(seg: dict, start_hhmm: str = "", end_hhmm: str = "") -> str:
-    """时间线 act 文案（≤120 字）：行为 + 精简描述/时长。
+DEFAULT_PHRASE = {
+    "resting": "安静趴卧",
+    "walking": "来回走动",
+    "playing": "跑跳玩耍",
+    "grooming": "舔毛梳理",
+    "exploring": "好奇张望",
+    "eating": "进食进水",
+    "inactive": "长时间静止",
+    "vomiting": "呕吐不适",
+    "limping": "行走异常",
+    "hunched": "母鸡蹲姿",
+    "anxious": "焦躁不安",
+    "other_abnormal": "异常行为",
+}
 
-    ⚠️ 绝不带 HH:mm —— 时间线 UI 的时间列已展示，再写进描述就是重复
-    （用户反馈的「休息 · 11:11」问题）；模型偶尔夹带的时间字样也顺手剔除。
+
+def build_act(seg: dict, start_hhmm: str = "", end_hhmm: str = "") -> str:
+    """时间线 act 文案 —— 每条控制在 10 字左右（用户反馈：只有「休息」两字过于精简）。
+
+    格式「{行为} · {内容}」：内容优先模型描述（限 8 字），无描述用行为默认短语，
+    保证每行都像「休息 · 安静趴卧观察」而不是光秃秃的「休息」。
+    ⚠️ 绝不带 HH:mm —— 时间列已展示；模型夹带的时间字样顺手剔除。
     """
     zh = BEHAVIOR_ZH.get(seg.get("behavior", ""), "活动")
-    desc = _TIME_IN_TEXT_RE.sub("", (seg.get("description") or "")).strip(" ·•，,、:：")
-    dur = seg.get("duration_sec", 0)
-    if desc:
-        text = f"{zh} · {desc}" if len(desc) <= 20 else f"{zh} · {desc[:18]}…"
-    elif dur >= 120:
-        text = f"{zh} · 约{max(1, int(dur // 60))}分"
-    else:
-        text = zh
-    return text[:120]
+    desc = _TIME_IN_TEXT_RE.sub("", (seg.get("description") or ""))
+    desc = re.sub(r"\s+", " ", desc).strip(" ·•，,、:：")
+    content = desc or DEFAULT_PHRASE.get(seg.get("behavior", ""), "日常活动")
+    if len(content) > 8:
+        content = content[:8]
+    return f"{zh} · {content}"[:120]
 
 
 # ─── analysis_runs 快照 ─────────────────────────────────────────────────────

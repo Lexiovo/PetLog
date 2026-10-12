@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.services import behavior_pipeline, cat_monitor, video_editor, vision
+from tests.conftest import login_headers
 
 
 def samples_for(duration=600, step=5):
@@ -55,6 +56,11 @@ def fake_pipeline(monkeypatch):
 
     def fake_generate(segments, key_points, output_dir="output", fallback_video=None, add_bgm=True, output_name=None):
         calls["generate"] += 1
+        import os
+
+        os.makedirs(output_dir, exist_ok=True)
+        with open(f"{output_dir}/{output_name}", "wb") as f:
+            f.write(b"fake-mp4")  # 产出真文件：删除/读取断言可验证
         return {
             "clips": [{"start": 8 * 3600.0 + 10, "end": 8 * 3600.0 + 20, "score": 2,
                        "behavior": "playing", "description": "",
@@ -166,3 +172,81 @@ def test_timeline_date_filter(client, demo_headers, fake_pipeline):
     today = client.get("/api/pets/cola/timeline", headers=demo_headers).json()
     all_rows = client.get("/api/pets/cola/timeline?date=all", headers=demo_headers).json()
     assert len(all_rows) >= len(today)
+
+
+# ─── 往期回放 + 账号隔离 ───
+def test_generate_persists_vlog_record_with_user_dir(client, demo_headers, fake_pipeline):
+    """生成即落往期回放（持久化），视频 URL 按账号分目录。"""
+    client.post("/api/vlog/analyze?wait=true", json={"petId": "cola"}, headers=demo_headers)
+    res = client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
+    video_url = res.json()["videoUrl"]
+    assert video_url.startswith("/api/vlog/video/usr_demo/")  # <user_id>/<file>
+
+    rows = client.get("/api/vlogs", headers=demo_headers).json()
+    assert len(rows) == 1
+    r = rows[0]
+    assert r["date"] and r["dateLabel"]  # 日期 + 展示文案（10月9日等）
+    assert r["videoUrl"] == video_url
+    assert r["clipCount"] == 1
+
+
+def test_vlog_video_requires_owner(client, demo_headers, fake_pipeline):
+    """账号隔离：他人目录的视频一律 404（不泄露存在性）。"""
+    from app.routers.vlog import _vlog_dir
+
+    d = _vlog_dir("usr_demo")
+    (d / "secret.mp4").write_bytes(b"fake")
+
+    # 本人可取（文件存在时 200；假字节流也返回 FileResponse）
+    ok = client.get("/api/vlog/video/usr_demo/secret.mp4", headers=demo_headers)
+    assert ok.status_code == 200
+
+    # 他人 → 404
+    other = login_headers(client, "test1@petlog.com")
+    denied = client.get("/api/vlog/video/usr_demo/secret.mp4", headers=other)
+    assert denied.status_code == 404
+
+
+def test_vlog_video_rejects_path_traversal(client, demo_headers):
+    res = client.get("/api/vlog/video/usr_demo/..%2F..%2Fpetlog.db", headers=demo_headers)
+    assert res.status_code == 404
+
+
+def test_vlog_history_crud(client, demo_headers, fake_pipeline):
+    """改名 / 推送开关 / 删除（连带视频文件）全走后端。"""
+    from pathlib import Path
+
+    from app.routers.vlog import _vlog_dir
+
+    client.post("/api/vlog/analyze?wait=true", json={"petId": "cola"}, headers=demo_headers)
+    client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
+    vid = client.get("/api/vlogs", headers=demo_headers).json()[0]["id"]
+
+    r = client.patch(f"/api/vlogs/{vid}", json={"title": "我的集锦"}, headers=demo_headers)
+    assert r.json()["title"] == "我的集锦"
+    r = client.patch(f"/api/vlogs/{vid}", json={"pushed": True}, headers=demo_headers)
+    assert r.json()["pushed"] is True
+
+    name = r.json()["videoUrl"].rsplit("/", 1)[-1]
+    assert (_vlog_dir("usr_demo") / name).exists()  # 生成的是假剪辑，文件由 fake 产出（可能不存在）
+    client.delete(f"/api/vlogs/{vid}", headers=demo_headers)
+    assert client.get("/api/vlogs", headers=demo_headers).json() == []
+
+
+def test_vlog_history_isolated_between_accounts(client, demo_headers, fake_pipeline):
+    """A 的往期回放 B 看不到。"""
+    client.post("/api/vlog/analyze?wait=true", json={"petId": "cola"}, headers=demo_headers)
+    client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
+    other = login_headers(client, "test1@petlog.com")
+    assert client.get("/api/vlogs", headers=other).json() == []
+
+
+def test_vlog_video_requires_auth_header(client, demo_headers, fake_pipeline):
+    """契约：/vlog/video 需登录态（原生播放器必须经 VideoSource.headers 带 Bearer——
+    不带头会被 401，表现为播放 00:00/黑屏）。"""
+    from app.routers.vlog import _vlog_dir
+
+    d = _vlog_dir("usr_demo")
+    (d / "auth_probe.mp4").write_bytes(b"fake")
+    assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4").status_code in (401, 403)
+    assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4", headers=demo_headers).status_code == 200

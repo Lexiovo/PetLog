@@ -37,6 +37,8 @@ services:
       - VLOG_TOTAL_MAX_SEC=${VLOG_TOTAL_MAX_SEC:-60}
       # 集锦生成不限次数（generate 只读分析快照+ffmpeg）；LLM 成本由 LLM_DAILY_BUDGET 硬顶
       - TEST_VIDEO_DIR=${TEST_VIDEO_DIR:-}
+      # 集锦产物（按账号分目录 <VLOG_OUTPUT_DIR>/<user_id>/）——落数据盘，持久化
+      - VLOG_OUTPUT_DIR=${VLOG_OUTPUT_DIR:-/app/data/vlogs}
     volumes:
       - api-data:/app/data
       - api-output:/app/output
@@ -47,7 +49,7 @@ services:
       - "8080:8080"
     environment:
       # expo start 在容器启动时读取并内联进 bundle（运行时生效）
-      - EXPO_PUBLIC_API_BASE_URL=http://localhost:8000
+      - EXPO_PUBLIC_API_BASE_URL=http://192.168.1.100:8000
     depends_on:
       - api
 

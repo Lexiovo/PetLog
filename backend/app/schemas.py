@@ -219,6 +219,23 @@ class VlogGenerateOut(CamelModel):
     vlog: dict = {}
 
 
+class VlogRecordOut(CamelModel):
+    """往期回放记录（GET /vlogs）— 与前端 types.ts 的 Vlog 对齐"""
+
+    id: str
+    title: str
+    date: str  # YYYY-MM-DD
+    date_label: str  # 「10月9日」展示文案
+    duration_sec: float
+    desc: str = ""
+    cover: str = "🎬"
+    pushed: bool = False
+    featured: bool = False
+    video_url: str
+    clip_count: int = 0
+    clips: list[dict] = []
+
+
 class AirQualityOut(CamelModel):
     """空气质量（米家空气净化器读数，无设备时字段为 null）。"""
     pm25: Optional[float] = None
