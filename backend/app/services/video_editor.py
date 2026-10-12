@@ -12,6 +12,7 @@ from pathlib import Path
 from ..config import settings
 
 logger = logging.getLogger("petlog.video_editor")
+HAPPY_BGM = Path(__file__).resolve().parents[2] / "assets" / "music" / "happy-clappy.ogg"
 
 
 def vlog_root() -> Path:
@@ -255,8 +256,8 @@ def clip_and_concat(
     切片统一 → 1280x720 / 30fps CFR / yuv420p / 44.1kHz 立体声，拼接才不卡顿、
     各端解码器才认（yuvj420p 色域在部分播放器上发灰/发涩）。
 
-    BGM：bgm.render_bgm 合成原创旋律（风格由 bgm_mood 定），混音用
-    amix normalize=0 —— 旧版两层 amix 默认归一化把音量压到 -30dB（听感=没 BGM）。
+    BGM：使用随镜像提供的欢快乐曲，取代电子波形合成音。
+    摄像头原声常含电流/底噪，因此集锦只保留配乐音轨。
     """
     if not clips:
         raise ValueError("没有可剪辑的片段")
@@ -315,21 +316,17 @@ def clip_and_concat(
             _run_ffmpeg(concat_args + [no_bgm_path])
 
             hl_duration = get_video_duration(no_bgm_path)
-            from . import bgm as bgm_mod
-
-            bgm_path = bgm_mod.render_bgm(bgm_mood, hl_duration, os.path.join(tmp_dir, "bgm.wav"))
-
-            # normalize=0：不做响度归一（旧版被归一化压到 -30dB = 听不见）
+            if not HAPPY_BGM.is_file():
+                raise FileNotFoundError(f"集锦配乐文件不存在: {HAPPY_BGM}")
+            fade_start = max(0.0, hl_duration - 0.8)
             _run_ffmpeg([
                 "ffmpeg", "-y",
-                "-i", no_bgm_path, "-i", bgm_path,
-                "-filter_complex",
-                "[0:a]volume=0.35[a0];[1:a]volume=0.65[a1];"
-                "[a0][a1]amix=inputs=2:duration=first:normalize=0[aout]",
-                "-map", "0:v", "-map", "[aout]",
+                "-i", no_bgm_path, "-stream_loop", "-1", "-i", str(HAPPY_BGM),
+                "-map", "0:v:0", "-map", "1:a:0",
+                "-af", f"volume=0.8,afade=t=in:st=0:d=0.3,afade=t=out:st={fade_start:.2f}:d=0.8",
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-t", f"{hl_duration:.2f}",
                 "-movflags", "+faststart",
-                "-shortest",
                 output_path,
             ])
     finally:
@@ -351,17 +348,17 @@ def generate_daily_vlog(
     use_llm: bool = True,
 ) -> dict:
     """
-    生成每日 Vlog 集锦（只读分析快照的段落/关键点；BGM 选曲为 1 次轻量文本调用）
+    生成每日 Vlog 集锦（只读分析快照的段落/关键点）。
 
     Args:
         segments: analysis_runs.segments 快照（带 video_path/video_base_sec，多源切片）
         key_points: analysis_runs.key_points 快照
         output_dir: 输出目录
         fallback_video: 段落未带源视频时的单源视频（legacy）
-        add_bgm: 是否加 BGM（原创旋律，风格按猫咪状态选）
+        add_bgm: 是否加欢快配乐
         output_name: 输出文件名（不指定则自动生成唯一名）
-        bgm_mood: 指定 BGM 风格；None=按当日行为选（模型优先、规则兜底）
-        use_llm: 选曲是否调用 LLM（测试可关）
+        bgm_mood: 保留兼容旧调用；当前统一使用欢快乐曲
+        use_llm: 保留兼容旧调用
 
     Returns:
         {"clips", "output_path", "total_sec", "clip_count", "bgm_mood"}
@@ -394,17 +391,12 @@ def generate_daily_vlog(
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
     output_path = os.path.join(output_dir, output_name)
 
-    # BGM 选曲：按猫咪状态（模型优先、规则兜底）
-    mood = bgm_mood
-    if add_bgm and mood is None:
-        from . import bgm as bgm_mod
-
-        mood = bgm_mod.pick_mood(segments, use_llm=use_llm)
+    mood = "cheerful" if add_bgm else "none"
 
     # 剪辑拼接
     clip_and_concat(
         clips, output_path, fallback_video=fallback_video,
-        add_bgm=add_bgm, bgm_mood=mood or "warm",
+        add_bgm=add_bgm, bgm_mood=mood,
     )
 
     total_sec = sum(c["end"] - c["start"] for c in clips)
@@ -413,5 +405,5 @@ def generate_daily_vlog(
         "output_path": output_path,
         "total_sec": round(total_sec, 1),
         "clip_count": len(clips),
-        "bgm_mood": mood or "none",
+        "bgm_mood": mood,
     }

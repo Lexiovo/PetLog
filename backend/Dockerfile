@@ -14,6 +14,7 @@ RUN ffmpeg -version >/dev/null && pip install --no-index --disable-pip-version-c
 RUN rm -rf /app/app /app/videos/day
 
 COPY app ./app
+COPY assets/music ./assets/music
 
 # 内置一天素材（文件名 HH_MM.mp4 = 墙钟时刻，如 18_34.mp4 = 18:34）
 # 后续接摄像头视频流后可移除，改由 TEST_VIDEO_DIR / 云存储提供

@@ -7,12 +7,12 @@ import { Sheet } from '../components/Sheet';
 import { ConfirmSheet } from '../components/ConfirmSheet';
 import { Field, PrimaryButton, GhostButton, SheetActions } from '../components/Form';
 import { useToast } from '../components/Toast';
-import { Icon, IconName, PlayGlyph } from '../components/Icon';
+import { Icon, IconName } from '../components/Icon';
 import { EmptyHint } from '../components/Deco';
 import { usePet } from '../context/PetContext';
 import { useAsync } from '../hooks/useAsync';
 import { api } from '../mock/api';
-import { generateVlog, prepareVlogVideo } from '../services/vlogAnalyzer';
+import { generateVlog, prepareVlogCover, prepareVlogVideo } from '../services/vlogAnalyzer';
 import { colors, radius, shadow } from '../theme';
 import { Vlog, VlogClip } from '../mock/types';
 
@@ -56,35 +56,23 @@ export function VlogScreen() {
     return () => cancelAnimationFrame(frame);
   }, [playing, player]);
 
-  // hero 封面：有集锦视频时铺真视频（静音循环预览），替代原来的样式占位封面
+  // 今日精选只展示集锦的封面帧，点击卡片才打开有声播放器。
   const heroData = generatedVlog ?? featured.data ?? null;
   const heroVideoUrl = generatedVideoUrl ?? heroData?.videoUrl ?? null;
-  const heroPlayer = useVideoPlayer(null, (p) => {
-    p.loop = true;
-    p.muted = true;
-  });
+  const [heroCover, setHeroCover] = useState<string | null>(null);
   useEffect(() => {
+    setHeroCover(null);
     if (!heroVideoUrl) return;
     let active = true;
-    let dispose: (() => void) | null = null;
-    prepareVlogVideo(heroVideoUrl).then((video) => {
-      if (!active) {
-        video.dispose();
-        return;
-      }
-      dispose = video.dispose;
-      heroPlayer.replace(video.source);
-      heroPlayer.play();
+    prepareVlogCover(heroVideoUrl).then((uri) => {
+      if (active) setHeroCover(uri);
     }).catch(() => {
-      // 封面预览失败时保留卡片；点击播放会显示具体错误。
+      // 封面失败时卡片仍可点击；播放入口会显示具体错误。
     });
     return () => {
       active = false;
-      heroPlayer.pause();
-      heroPlayer.replace(null);
-      dispose?.();
     };
-  }, [heroVideoUrl, heroPlayer]);
+  }, [heroVideoUrl]);
 
   async function openVideo(vlog: Vlog, url?: string) {
     if (!url) {
@@ -217,14 +205,9 @@ export function VlogScreen() {
               }}
             >
               <View style={styles.hero}>
-                {/* 封面：有集锦视频铺真视频（静音循环），没有则用样式占位 */}
-                {heroVideoUrl ? (
-                  <VideoView
-                    style={styles.videoFill}
-                    player={heroPlayer}
-                    contentFit="cover"
-                    nativeControls={false}
-                  />
+                {/* 集锦第 0.5 秒的视频帧作为静态封面。 */}
+                {heroCover ? (
+                  <Image source={{ uri: heroCover }} style={styles.videoFill} resizeMode="cover" />
                 ) : null}
                 <View style={styles.autoBadge}>
                   <Icon name="sparkles" size={12} color="#FFFFFF" strokeWidth={2} />
@@ -235,11 +218,6 @@ export function VlogScreen() {
                     <Text style={styles.durText}>{fmtDur(heroData.durationSec)}</Text>
                   </View>
                 )}
-                <View style={styles.play}>
-                  <PlayGlyph size={22} color={colors.brandDeep} />
-                </View>
-                <Text style={styles.heroTitle}>{heroData.title}</Text>
-                {heroData.desc ? <Text style={styles.heroDesc}>{heroData.desc}</Text> : null}
               </View>
             </TouchableOpacity>
           );
@@ -513,23 +491,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
   },
   durText: { color: '#FFFFFF', fontSize: 11 },
-  play: {
-    position: 'absolute',
-    top: '50%',
-    left: '50%',
-    width: 56,
-    height: 56,
-    marginLeft: -28,
-    marginTop: -28,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255,255,255,.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...shadow,
-  },
-  heroTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '700' },
-  heroDesc: { color: '#FFFFFF', fontSize: 12, marginTop: 4, opacity: 0.92 },
-
   pushNote: {
     flexDirection: 'row',
     alignItems: 'center',

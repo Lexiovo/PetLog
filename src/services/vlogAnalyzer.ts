@@ -45,6 +45,50 @@ export async function prepareVlogVideo(url: string): Promise<{
   return { source: { uri: blobUrl }, dispose: () => URL.revokeObjectURL(blobUrl) };
 }
 
+/** 取集锦第 0.5 秒画面作为静态封面；视频接口需要登录凭据。 */
+export async function prepareVlogCover(url: string): Promise<string> {
+  if (Platform.OS !== 'web') {
+    const { getThumbnailAsync } = await import('expo-video-thumbnails');
+    const thumbnail = await getThumbnailAsync(authedVideoSource(url).uri, { time: 500 });
+    return thumbnail.uri;
+  }
+
+  const token = getAuthToken();
+  if (!token) throw new Error('登录已失效，请重新登录');
+  const response = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok) throw new Error(`封面加载失败（${response.status}）`);
+  const objectUrl = URL.createObjectURL(await response.blob());
+  try {
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.muted = true;
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error('读取集锦封面帧超时')), 10000);
+      const done = () => { window.clearTimeout(timeout); resolve(); };
+      const failed = () => { window.clearTimeout(timeout); reject(new Error('无法读取集锦封面帧')); };
+      video.onloadedmetadata = () => {
+        const coverTime = Math.min(0.5, Math.max(0, video.duration - 0.1));
+        if (coverTime < 0.01) video.onloadeddata = done;
+        else video.currentTime = coverTime;
+      };
+      video.onseeked = done;
+      video.onerror = failed;
+      video.src = objectUrl;
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext('2d');
+    if (!context) throw new Error('无法创建集锦封面');
+    context.drawImage(video, 0, 0);
+    video.removeAttribute('src');
+    video.load();
+    return canvas.toDataURL('image/jpeg', 0.85);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 export interface VlogResult {
   clips: VlogClip[];
   timeline: BehaviorEntry[];

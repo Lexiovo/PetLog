@@ -26,7 +26,7 @@ logger = logging.getLogger("petlog.bgm")
 SR = 44100
 
 MOODS = {
-    "cheerful": "欢快·动漫风",
+    "cheerful": "欢快·轻松",
     "playful": "俏皮",
     "gentle": "舒缓",
     "warm": "温馨",

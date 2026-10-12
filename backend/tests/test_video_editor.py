@@ -213,7 +213,6 @@ def test_clip_and_concat_normalizes_media(monkeypatch, tmp_path):
     monkeypatch.setattr(ve, "_run_ffmpeg", fake_ffmpeg)
     monkeypatch.setattr(ve, "_has_audio", lambda p: True)
     monkeypatch.setattr(ve, "get_video_duration", lambda p: 10.0)
-    monkeypatch.setattr("app.services.bgm.render_bgm", lambda mood, dur, out=None: "/tmp/fake_bgm.wav")
 
     clips = [{"start": 0.0, "end": 6.0, "video_path": "x.mp4", "video_base_sec": 0.0}]
     ve.clip_and_concat(clips, str(tmp_path / "o.mp4"), add_bgm=True, bgm_mood="cheerful")
@@ -222,8 +221,9 @@ def test_clip_and_concat_normalizes_media(monkeypatch, tmp_path):
     assert "fps=30" in cut and "format=yuv420p" in cut      # VFR→CFR + 正确色域
     assert "-ar 44100" in cut and "-ac 2" in cut            # 音频归一
     mix = " ".join(cmds[-1])
-    assert "normalize=0" in mix                              # 不做响度归一（旧版压到 -30dB）
-    assert "+faststart" in mix                               # 首帧快起
+    assert "happy-clappy.ogg" in mix
+    assert "-map 1:a:0" in mix                                 # 不混入摄像头的电流/底噪
+    assert "afade" in mix and "+faststart" in mix
 
 
 def test_clip_and_concat_injects_silence_for_audioless_source(monkeypatch, tmp_path):
@@ -239,7 +239,6 @@ def test_clip_and_concat_injects_silence_for_audioless_source(monkeypatch, tmp_p
     monkeypatch.setattr(ve, "_run_ffmpeg", fake_ffmpeg)
     monkeypatch.setattr(ve, "_has_audio", lambda p: False)
     monkeypatch.setattr(ve, "get_video_duration", lambda p: 6.0)
-    monkeypatch.setattr("app.services.bgm.render_bgm", lambda mood, dur, out=None: "/tmp/fake_bgm.wav")
 
     clips = [{"start": 0.0, "end": 6.0, "video_path": "y.mp4", "video_base_sec": 0.0}]
     ve.clip_and_concat(clips, str(tmp_path / "o.mp4"), add_bgm=True, bgm_mood="warm")
