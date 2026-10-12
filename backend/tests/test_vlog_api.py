@@ -239,3 +239,14 @@ def test_vlog_history_isolated_between_accounts(client, demo_headers, fake_pipel
     client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
     other = login_headers(client, "test1@petlog.com")
     assert client.get("/api/vlogs", headers=other).json() == []
+
+
+def test_vlog_video_requires_auth_header(client, demo_headers, fake_pipeline):
+    """契约：/vlog/video 需登录态（原生播放器必须经 VideoSource.headers 带 Bearer——
+    不带头会被 401，表现为播放 00:00/黑屏）。"""
+    from app.routers.vlog import _vlog_dir
+
+    d = _vlog_dir("usr_demo")
+    (d / "auth_probe.mp4").write_bytes(b"fake")
+    assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4").status_code in (401, 403)
+    assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4", headers=demo_headers).status_code == 200
