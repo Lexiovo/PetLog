@@ -10,7 +10,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from . import models
@@ -96,3 +96,30 @@ def get_optional_user(
     if not user_id:
         return None
     return db.get(models.User, user_id)
+
+
+def get_current_user_media(
+    authorization: str | None = Header(default=None),
+    token: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> models.User:
+    """媒体取流鉴权：Bearer 头 **或** ?token= 查询串（等效，都是用户 JWT）。
+
+    web 端 <video src> 发不出自定义请求头（expo-video web 只 setAttribute('src')），
+    只能把 token 放 URL 查询串；原生端两个通道都走。校验强度与 get_current_user 一致，
+    只用于媒体文件端点，其余 API 不接受查询串 token。
+    """
+    raw = None
+    if authorization and authorization.startswith("Bearer "):
+        raw = authorization[len("Bearer ") :].strip()
+    elif token:
+        raw = token.strip()
+    if not raw:
+        raise HTTPException(401, "请先登录")
+    user_id = parse_token(raw)
+    if not user_id:
+        raise HTTPException(401, "请先登录")
+    user = db.get(models.User, user_id)
+    if user is None:
+        raise HTTPException(401, "请先登录")
+    return user

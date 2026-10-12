@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from ..auth import get_current_user
+from ..auth import get_current_user, get_current_user_media
 from ..config import settings
 from ..db import get_db
 from ..models import User, VlogRecord
@@ -330,8 +330,11 @@ def delete_vlog(
 
 
 @router.get("/vlog/video/{user_id}/{filename}")
-async def get_video(user_id: str, filename: str, user: User = Depends(get_current_user)):
-    """服务生成的集锦视频文件（账号隔离：只能取自己的）"""
+async def get_video(user_id: str, filename: str, user: User = Depends(get_current_user_media)):
+    """服务生成的集锦视频文件（账号隔离：只能取自己的）。
+
+    鉴权兼容两种通道：Bearer 头（原生播放器）/ ?token= 查询串（web <video> 带不了头）。
+    """
     if str(user.id) != user_id:
         raise HTTPException(status_code=404, detail="视频不存在")  # 不泄露他人资源是否存在
     # resolve 后限定在该账号目录内：拦截 ".." 与任何穿越拼接

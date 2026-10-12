@@ -8,14 +8,21 @@ import { API_BASE_URL, httpJson } from '../api/client';
 import { getAuthToken } from '../api/authToken';
 
 /**
- * 播放器取流源（带登录头）。
- * /vlog/video/{user_id}/{file} 有账号隔离鉴权——原生视频加载不经过 http 客户端，
- * 不带 Authorization 会被 401（表现为播放 00:00/黑屏），必须随 VideoSource 带头。
- * 三处播放点都要走它：hero 封面预览 / 生成后自动播放 / 点击播放。
+ * 播放器取流源（带登录凭据）。
+ * /vlog/video/{user_id}/{file} 有账号隔离鉴权，两个通道都要带：
+ * - ?token= 查询串：web 端唯一通道（expo-video web 只 setAttribute('src')，发不了自定义头）
+ * - Authorization 头：原生端（android/ios VideoSource.headers）
+ * 不带凭据会 401（表现为播放 00:00/黑屏）。三处播放点都走它：
+ * hero 封面预览 / 生成后自动播放 / 点击播放。
  */
 export function authedVideoSource(url: string): { uri: string; headers?: Record<string, string> } {
   const token = getAuthToken();
-  return token ? { uri: url, headers: { Authorization: `Bearer ${token}` } } : { uri: url };
+  if (!token) return { uri: url };
+  const sep = url.includes('?') ? '&' : '?';
+  return {
+    uri: `${url}${sep}token=${encodeURIComponent(token)}`,
+    headers: { Authorization: `Bearer ${token}` },
+  };
 }
 
 export interface VlogResult {

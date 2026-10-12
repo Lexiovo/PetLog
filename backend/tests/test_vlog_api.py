@@ -250,3 +250,21 @@ def test_vlog_video_requires_auth_header(client, demo_headers, fake_pipeline):
     (d / "auth_probe.mp4").write_bytes(b"fake")
     assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4").status_code in (401, 403)
     assert client.get("/api/vlog/video/usr_demo/auth_probe.mp4", headers=demo_headers).status_code == 200
+
+
+def test_vlog_video_accepts_query_token_for_web(client, demo_headers, fake_pipeline):
+    """web 端 <video> 带不了请求头 → ?token= 查询串通道（expo-video web 只用 uri）。
+    两个通道等效、校验同一条 JWT；他人 token 仍然取不到。"""
+    from app.routers.vlog import _vlog_dir
+
+    d = _vlog_dir("usr_demo")
+    (d / "web_probe.mp4").write_bytes(b"fake")
+    # 从 demo 的 header 里取出 token 用作查询串
+    tok = demo_headers["Authorization"].split(" ", 1)[1]
+    assert client.get(f"/api/vlog/video/usr_demo/web_probe.mp4?token={tok}").status_code == 200
+    # 无效 token 仍然拒
+    assert client.get("/api/vlog/video/usr_demo/web_probe.mp4?token=bad").status_code in (401, 403)
+    # 他人 token 取别人的目录仍 404
+    other = login_headers(client, "test1@petlog.com")
+    other_tok = other["Authorization"].split(" ", 1)[1]
+    assert client.get(f"/api/vlog/video/usr_demo/web_probe.mp4?token={other_tok}").status_code == 404
