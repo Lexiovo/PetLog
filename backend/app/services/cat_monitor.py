@@ -208,6 +208,32 @@ def call_mimo(frames_b64: list[str], prompt: str = BEHAVIOR_PROMPT, retries: int
     return None
 
 
+def call_mimo_text(prompt: str, retries: int = 1) -> Optional[dict]:
+    """轻量纯文本 LLM 调用（BGM 选曲等），返回解析出的 JSON。monkeypatch 测试缝同 call_mimo。"""
+    payload = {
+        "model": settings.MIMO_MODEL,
+        "max_tokens": 200,
+        "messages": [{"role": "user", "content": [{"type": "text", "text": prompt}]}],
+    }
+    headers = {
+        "x-api-key": settings.MIMO_API_KEY,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    url = f"{settings.MIMO_BASE_URL}/anthropic/v1/messages"
+    for attempt in range(retries + 1):
+        if attempt:
+            time.sleep(1.0)
+        try:
+            resp = requests.post(url, headers=headers, json=payload, timeout=settings.MIMO_TIMEOUT)
+            result = _parse_llm_response(resp.json())
+            if result:
+                return result
+        except Exception as e:
+            logger.warning(f"文本 LLM 调用失败 (attempt {attempt+1}): {e}")
+    return None
+
+
 def label_segments(
     segments: list[dict],
     selected: list[tuple[dict, str]],

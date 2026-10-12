@@ -197,3 +197,51 @@ def test_selection_prefers_higher_energy_at_same_score():
                                    total_target_sec=5)
     assert len(clips) == 1
     assert clips[0]["start"] >= 3600  # 高能段（1 点钟那个）优先
+
+
+# ─── 媒体归一化 + BGM 混音指令（卡顿/听不见 BGM 的回归）───
+def test_clip_and_concat_normalizes_media(monkeypatch, tmp_path):
+    """切片必须统一 30fps CFR / yuv420p / 44.1k 立体声（源是 HEVC VFR 混拼会卡顿）。"""
+    from app.services import video_editor as ve
+
+    cmds = []
+
+    def fake_ffmpeg(args):
+        cmds.append(args)
+        open(args[-1], "wb").write(b"x")  # 产出假文件，getsize 日志不炸
+
+    monkeypatch.setattr(ve, "_run_ffmpeg", fake_ffmpeg)
+    monkeypatch.setattr(ve, "_has_audio", lambda p: True)
+    monkeypatch.setattr(ve, "get_video_duration", lambda p: 10.0)
+    monkeypatch.setattr("app.services.bgm.render_bgm", lambda mood, dur, out=None: "/tmp/fake_bgm.wav")
+
+    clips = [{"start": 0.0, "end": 6.0, "video_path": "x.mp4", "video_base_sec": 0.0}]
+    ve.clip_and_concat(clips, str(tmp_path / "o.mp4"), add_bgm=True, bgm_mood="cheerful")
+
+    cut = " ".join(cmds[0])
+    assert "fps=30" in cut and "format=yuv420p" in cut      # VFR→CFR + 正确色域
+    assert "-ar 44100" in cut and "-ac 2" in cut            # 音频归一
+    mix = " ".join(cmds[-1])
+    assert "normalize=0" in mix                              # 不做响度归一（旧版压到 -30dB）
+    assert "+faststart" in mix                               # 首帧快起
+
+
+def test_clip_and_concat_injects_silence_for_audioless_source(monkeypatch, tmp_path):
+    """无声轨源必须补静音轨，否则拼接/混音链路断。"""
+    from app.services import video_editor as ve
+
+    cmds = []
+
+    def fake_ffmpeg(args):
+        cmds.append(args)
+        open(args[-1], "wb").write(b"x")
+
+    monkeypatch.setattr(ve, "_run_ffmpeg", fake_ffmpeg)
+    monkeypatch.setattr(ve, "_has_audio", lambda p: False)
+    monkeypatch.setattr(ve, "get_video_duration", lambda p: 6.0)
+    monkeypatch.setattr("app.services.bgm.render_bgm", lambda mood, dur, out=None: "/tmp/fake_bgm.wav")
+
+    clips = [{"start": 0.0, "end": 6.0, "video_path": "y.mp4", "video_base_sec": 0.0}]
+    ve.clip_and_concat(clips, str(tmp_path / "o.mp4"), add_bgm=True, bgm_mood="warm")
+    cut = " ".join(cmds[0])
+    assert "anullsrc" in cut and "1:a" in cut

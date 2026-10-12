@@ -225,26 +225,36 @@ def select_highlight_clips(
     return selected
 
 
+def _has_audio(path: str) -> bool:
+    """源是否带音轨（无声轨时切片要补静音轨，否则拼接/混音会丢声音）。"""
+    try:
+        out = subprocess.check_output(
+            ["ffprobe", "-v", "error", "-select_streams", "a",
+             "-show_entries", "stream=codec_type", "-of", "csv=p=0", path]
+        ).decode().strip()
+        return bool(out)
+    except Exception:
+        return False
+
+
 def clip_and_concat(
     clips: list[dict],
     output_path: str,
     fallback_video: str | None = None,
     add_bgm: bool = True,
+    bgm_mood: str = "warm",
     width: int = 1280,
+    height: int = 720,
 ) -> str:
     """
-    提取精彩片段并拼接成集锦视频（支持多源：每片段从各自源视频切）
+    提取精彩片段并拼接成集锦视频（多源：每片段从各自源视频切）
 
-    Args:
-        clips: 片段列表 [{"start","end","video_path"?,"video_base_sec"?}, ...]
-               start/end 为「当天秒」；切片时刻 = start - video_base_sec（视频内相对时间）
-        output_path: 输出路径
-        fallback_video: 片段未带 video_path 时的源视频（单源兼容）
-        add_bgm: 是否添加背景音乐
-        width: 输出宽度（高度自适应）
+    媒体归一化（卡顿根治）：源多为 HEVC 可变帧率（45/15/29.97/10.x 混杂），
+    切片统一 → 1280x720 / 30fps CFR / yuv420p / 44.1kHz 立体声，拼接才不卡顿、
+    各端解码器才认（yuvj420p 色域在部分播放器上发灰/发涩）。
 
-    Returns:
-        输出文件路径
+    BGM：bgm.render_bgm 合成原创旋律（风格由 bgm_mood 定），混音用
+    amix normalize=0 —— 旧版两层 amix 默认归一化把音量压到 -30dB（听感=没 BGM）。
     """
     if not clips:
         raise ValueError("没有可剪辑的片段")
@@ -253,7 +263,7 @@ def clip_and_concat(
     clip_files = []
 
     try:
-        # 逐段剪辑
+        # 逐段剪辑（归一化）
         for i, clip in enumerate(clips):
             src = clip.get("video_path") or fallback_video
             if not src:
@@ -262,62 +272,61 @@ def clip_and_concat(
             clip_path = os.path.join(tmp_dir, f"clip_{i:03d}.mp4")
             ss = max(0.0, clip["start"] - base)  # 视频内相对时间
             dur = clip["end"] - clip["start"]
-            _run_ffmpeg([
-                "ffmpeg", "-y",
-                "-ss", f"{ss:.2f}",
-                "-i", src,
+
+            has_audio = _has_audio(src)
+            cmd = ["ffmpeg", "-y", "-ss", f"{ss:.2f}", "-i", src]
+            if not has_audio:
+                # 无声轨 → 注入静音轨，保证后续拼接/混音链路统一
+                cmd += ["-f", "lavfi", "-i", "anullsrc=cl=stereo:r=44100"]
+            cmd += [
                 "-t", f"{dur:.2f}",
-                "-vf", f"scale={width}:-2",
+                "-map", "0:v", "-map", "0:a" if has_audio else "1:a",
+                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase:out_range=tv,"
+                       f"crop={width}:{height},fps=30,format=yuv420p",
+                "-r", "30",
                 "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-                "-c:a", "aac", "-b:a", "128k",
+                "-pix_fmt", "yuv420p", "-color_range", "tv",
+                "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
                 clip_path,
-            ])
+            ]
+            _run_ffmpeg(cmd)
             clip_files.append(clip_path)
             logger.info(f"剪辑{i+1}: {os.path.basename(src)} @{ss:.1f}s +{dur:.1f}s → {os.path.getsize(clip_path)/1024:.0f}KB")
 
-        # 拼接
+        # 拼接（各片参数已归一，直接 concat）
         concat_list = os.path.join(tmp_dir, "concat.txt")
         with open(concat_list, "w") as f:
             for cf in clip_files:
                 f.write(f"file '{cf}'\n")
 
+        concat_args = [
+            "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
+            "-c:v", "libx264", "-preset", "fast", "-crf", "23",
+            "-pix_fmt", "yuv420p", "-color_range", "tv",
+            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-b:a", "128k",
+        ]
+
         if not add_bgm:
-            _run_ffmpeg([
-                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-                "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-                "-c:a", "aac", "-b:a", "128k",
-                output_path,
-            ])
+            _run_ffmpeg(concat_args + ["-movflags", "+faststart", output_path])
         else:
             no_bgm_path = os.path.join(tmp_dir, "no_bgm.mp4")
-            _run_ffmpeg([
-                "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-                "-c:v", "libx264", "-preset", "fast", "-crf", "23",
-                "-c:a", "aac", "-b:a", "128k",
-                no_bgm_path,
-            ])
+            _run_ffmpeg(concat_args + [no_bgm_path])
 
             hl_duration = get_video_duration(no_bgm_path)
-            bgm_path = os.path.join(tmp_dir, "bgm.mp3")
-            _run_ffmpeg([
-                "ffmpeg", "-y",
-                "-f", "lavfi", "-i",
-                f"sine=frequency=523:duration={hl_duration},volume=0.12[c];"
-                f"sine=frequency=659:duration={hl_duration},volume=0.08[e];"
-                f"sine=frequency=784:duration={hl_duration},volume=0.08[g];"
-                f"[c][e]amix=inputs=2[ce];[ce][g]amix=inputs=2",
-                "-t", str(hl_duration),
-                "-c:a", "libmp3lame", "-b:a", "128k",
-                bgm_path,
-            ])
+            from . import bgm as bgm_mod
 
+            bgm_path = bgm_mod.render_bgm(bgm_mood, hl_duration, os.path.join(tmp_dir, "bgm.wav"))
+
+            # normalize=0：不做响度归一（旧版被归一化压到 -30dB = 听不见）
             _run_ffmpeg([
                 "ffmpeg", "-y",
                 "-i", no_bgm_path, "-i", bgm_path,
                 "-filter_complex",
-                "[0:a]volume=0.3[orig];[1:a]volume=0.7[bgm];[orig][bgm]amix=inputs=2:duration=first[aout]",
+                "[0:a]volume=0.35[a0];[1:a]volume=0.65[a1];"
+                "[a0][a1]amix=inputs=2:duration=first:normalize=0[aout]",
                 "-map", "0:v", "-map", "[aout]",
                 "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                "-movflags", "+faststart",
                 "-shortest",
                 output_path,
             ])
@@ -325,7 +334,7 @@ def clip_and_concat(
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
     file_size = os.path.getsize(output_path)
-    logger.info(f"集锦完成: {output_path} ({file_size/1024:.0f}KB)")
+    logger.info(f"集锦完成: {output_path} ({file_size/1024:.0f}KB, bgm={'on:'+bgm_mood if add_bgm else 'off'})")
     return output_path
 
 
@@ -336,20 +345,24 @@ def generate_daily_vlog(
     fallback_video: str | None = None,
     add_bgm: bool = True,
     output_name: str | None = None,
+    bgm_mood: str | None = None,
+    use_llm: bool = True,
 ) -> dict:
     """
-    生成每日 Vlog 集锦（只读分析快照的段落/关键点，不触发 LLM）
+    生成每日 Vlog 集锦（只读分析快照的段落/关键点；BGM 选曲为 1 次轻量文本调用）
 
     Args:
         segments: analysis_runs.segments 快照（带 video_path/video_base_sec，多源切片）
         key_points: analysis_runs.key_points 快照
         output_dir: 输出目录
         fallback_video: 段落未带源视频时的单源视频（legacy）
-        add_bgm: 是否加 BGM
+        add_bgm: 是否加 BGM（原创旋律，风格按猫咪状态选）
         output_name: 输出文件名（不指定则自动生成唯一名）
+        bgm_mood: 指定 BGM 风格；None=按当日行为选（模型优先、规则兜底）
+        use_llm: 选曲是否调用 LLM（测试可关）
 
     Returns:
-        {"clips": [...], "output_path": str, "total_sec": float, "clip_count": int}
+        {"clips", "output_path", "total_sec", "clip_count", "bgm_mood"}
     """
     os.makedirs(output_dir, exist_ok=True)
 
@@ -379,8 +392,18 @@ def generate_daily_vlog(
         output_name = f"vlog_{uuid.uuid4().hex[:8]}.mp4"
     output_path = os.path.join(output_dir, output_name)
 
+    # BGM 选曲：按猫咪状态（模型优先、规则兜底）
+    mood = bgm_mood
+    if add_bgm and mood is None:
+        from . import bgm as bgm_mod
+
+        mood = bgm_mod.pick_mood(segments, use_llm=use_llm)
+
     # 剪辑拼接
-    clip_and_concat(clips, output_path, fallback_video=fallback_video, add_bgm=add_bgm)
+    clip_and_concat(
+        clips, output_path, fallback_video=fallback_video,
+        add_bgm=add_bgm, bgm_mood=mood or "warm",
+    )
 
     total_sec = sum(c["end"] - c["start"] for c in clips)
     return {
@@ -388,4 +411,5 @@ def generate_daily_vlog(
         "output_path": output_path,
         "total_sec": round(total_sec, 1),
         "clip_count": len(clips),
+        "bgm_mood": mood or "none",
     }

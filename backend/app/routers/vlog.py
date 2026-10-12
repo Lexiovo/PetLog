@@ -19,7 +19,7 @@ from ..config import settings
 from ..db import get_db
 from ..models import User, VlogRecord
 from ..schemas import AnalyzeIn, AnalysisJobOut, BehaviorAnalysisOut, VlogGenerateOut, VlogRecordOut
-from ..services import behavior_pipeline, cat_monitor, video_editor
+from ..services import behavior_pipeline, bgm, cat_monitor, video_editor
 from ..services.ownership import get_owned_pet
 from ..services.video_editor import vlog_dir as _vlog_dir  # 账号目录（与 seed 共用）
 from ..services.video_editor import vlog_root as _vlog_root
@@ -220,14 +220,20 @@ def generate_vlog(
         video_url = f"/api/vlog/video/{user.id}/{output_name}"
         total_sec = vlog_result["total_sec"]
         clips = vlog_result["clips"]
+        bgm_mood = vlog_result.get("bgm_mood", "none")
+        bgm_label = bgm.MOODS.get(bgm_mood, "")
+        desc = _generate_desc(clips)
+        if add_bgm and bgm_label:
+            desc = f"{desc} 配乐：{bgm_label}"
 
         vlog_meta = {
             "title": f"今日精彩集锦 · {len(clips)} 个片段",
             "date": _date_label(run.day),
             "durationSec": total_sec,
-            "desc": _generate_desc(clips),
+            "desc": desc,
             "cover": "🎬",
             "clips": clips,
+            "bgmMood": bgm_mood,
         }
 
         # 持久化往期回放记录（账号归属）
