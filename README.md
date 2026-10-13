@@ -78,4 +78,6 @@ cd .. && EXPO_PUBLIC_API_BASE_URL=http://localhost:8000 npx expo start
 
 Vlog 仍为 Mock + 模拟延迟。健康档案与看护模块已接后端（双模式），数据、告警、健康记录、环境温度等种子数据见 `backend/app/seed.py` 与 `src/mock/data.ts`。
 
-推送通道只有 **App 消息**：告警与 Vlog 推送都写入 App 内「通知中心」（看护页铃铛），不再有飞书等第三方推送。
+**消息推送**走双通道：App 内「通知中心」（看护页铃铛）无条件记录；飞书群机器人在
+「我的 → App 消息推送」按用户配置 Webhook 后外发（受总开关/免打扰约束）。
+群机器人创建与排查见 `docs/deploy.md` 第 8 章。
