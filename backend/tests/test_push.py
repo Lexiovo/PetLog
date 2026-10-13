@@ -8,6 +8,8 @@ import asyncio
 import pytest
 
 from tests.conftest import TestingSession
+# fake_pipeline：拦掉 ffmpeg/LLM 的 Vlog 管线假件（与 test_vlog_api 共用）
+from tests.vlog_fixtures import fake_pipeline  # noqa: F401
 
 
 class FakeHttpx:
@@ -188,49 +190,60 @@ def _has_ffmpeg() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-@pytest.mark.skipif(not _has_ffmpeg(), reason="本机未装 ffmpeg，集锦剪辑跑不了")
-def test_vlog_generate_auto_pushes(client, demo_headers, fake_feishu):
-    """Vlog 生成完成 → 自动推一条（演示链路）。"""
+def test_vlog_generate_auto_pushes(client, demo_headers, fake_feishu, fake_pipeline):
+    """Vlog 生成完成 → 自动推一条到 App 内 + 条件外发飞书。
 
+    用 fake_pipeline 拦掉 ffmpeg/LLM，不需要本机装 ffmpeg。
+    """
     _set_user_push(client, demo_headers,
                    enabled=True,
-                   feishuWebhook="https://open.feishu.cn/open-apis/bot/v2/hook/demo",
+                   feishuWebhook="https://open.feishu.cn/open-apis/bot/v2/hook/vlog",
                    dndStart="00:00", dndEnd="00:00")
 
-    # 先跑分析产生快照，再生成集锦
+    # 先跑分析产生快照
     r = client.post("/api/vlog/analyze", json={"petId": "cola"}, headers=demo_headers)
-    if r.status_code != 200:
-        pytest.skip(f"分析不可用: {r.status_code} {r.text[:80]}")
-    # 轮询到 done
-    for _ in range(60):
+    assert r.status_code == 200, r.text
+    import time
+    for _ in range(40):
         s = client.get("/api/vlog/analysis", params={"petId": "cola"}, headers=demo_headers).json()
         if s.get("status") in ("done", "failed"):
             break
-        import time
-        time.sleep(0.5)
-    if s.get("status") != "done":
-        pytest.skip("分析未完成，跳过集锦生成断言")
+        time.sleep(0.2)
+    assert s.get("status") == "done", s
 
+    fake_feishu.sent.clear()
     r = client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
-    if r.status_code != 200:
-        pytest.skip(f"集锦生成不可用: {r.status_code}")
+    assert r.status_code == 200, r.text
 
+    # 1) 飞书外发了一条 Vlog 卡片
     titles = [s["payload"]["card"]["header"]["title"]["content"] for s in fake_feishu.sent]
     assert any("Vlog" in t for t in titles), f"未见 Vlog 自动推送: {titles}"
 
+    # 2) App 内消息中心也有
+    inbox = client.get("/api/notifications", headers=demo_headers).json()
+    assert any("Vlog" in n["title"] for n in inbox)
 
-def test_push_failure_does_not_break_business(client, demo_headers, fake_feishu):
-    """webhook 调用失败只记日志，不阻断主流程。"""
-    fake_feishu.fail = True
-    _set_user_push(client, demo_headers,
-                   enabled=True,
-                   feishuWebhook="https://open.feishu.cn/open-apis/bot/v2/hook/x",
+
+def test_vlog_auto_push_respects_gates(client, demo_headers, fake_feishu, fake_pipeline):
+    """生成 Vlog 时若门禁不过（如没配 webhook）→ App 内有记录，飞书不发。"""
+    _set_user_push(client, demo_headers, feishuWebhook="", enabled=True,
                    dndStart="00:00", dndEnd="00:00")
 
-    res = client.post("/api/notifications", json={"title": "Z", "desc": "D"}, headers=demo_headers)
-    assert res.status_code == 200, "推送失败不应让业务接口报错"
-    # App 内消息照写
-    assert any(n["title"] == "Z" for n in client.get("/api/notifications", headers=demo_headers).json())
+    r = client.post("/api/vlog/analyze", json={"petId": "cola"}, headers=demo_headers)
+    assert r.status_code == 200
+    import time
+    for _ in range(40):
+        s = client.get("/api/vlog/analysis", params={"petId": "cola"}, headers=demo_headers).json()
+        if s.get("status") in ("done", "failed"):
+            break
+        time.sleep(0.2)
+
+    fake_feishu.sent.clear()
+    r = client.post("/api/vlog/generate", json={"petId": "cola"}, headers=demo_headers)
+    assert r.status_code == 200
+    assert fake_feishu.sent == [], "没配 webhook 不该外发"
+    inbox = client.get("/api/notifications", headers=demo_headers).json()
+    assert any("Vlog" in n["title"] for n in inbox), "App 内消息应仍记录"
 
 
 # ---------------------------------------------------------------- 告警汇总推送
