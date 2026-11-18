@@ -119,13 +119,15 @@ class _Client:
 async def _build_client(user_id: str, mi_username: str, password: str | None) -> _Client:
     """构造 MiAccount + MiIOService。password=None 表示只用已存 token 续期。"""
     from aiohttp import ClientSession, TCPConnector
-    from miservice import MiAccount, MiIOService
+    from miservice import MiIOService
+
+    from .mi_account_compat import MiAccountWithCurrentDeviceUA
 
     from ..config import settings
 
     # ssl=False：小米云证书链在部分环境校验失败（与原 xiaomi_cloud 保持一致）
     session = ClientSession(connector=TCPConnector(ssl=False))
-    account = MiAccount(
+    account = MiAccountWithCurrentDeviceUA(
         session,
         mi_username,
         password or "",
