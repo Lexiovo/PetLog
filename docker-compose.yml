@@ -1,6 +1,6 @@
 # PetLog 前后端一键启动：docker compose up --build
 # api: http://localhost:8000  web: http://localhost:8080
-# 手机 Expo Go 联调时，把 web 的 EXPO_PUBLIC_API_BASE_URL 改成电脑局域网 IP:8000
+# 手机 Expo Go 联调时，设 EXPO_PUBLIC_API_BASE_URL=电脑局域网 IP:8000
 services:
   api:
     build: ./backend
@@ -27,7 +27,7 @@ services:
       - CLIMATE_TARGET_TEMP=${CLIMATE_TARGET_TEMP:-26}
       # Vlog 集锦生成（多模态 LLM）
       - MIMO_API_KEY=${MIMO_API_KEY:-}
-      - MIMO_BASE_URL=${MIMO_BASE_URL:-https://llm-gateway.example.internal}
+      - MIMO_BASE_URL=${MIMO_BASE_URL:-}
       - MIMO_MODEL=${MIMO_MODEL:-xiaomi/mimo-v2-omni}
       - MIMO_TIMEOUT=${MIMO_TIMEOUT:-60}
       - VLOG_MAX_CLIPS=${VLOG_MAX_CLIPS:-5}
@@ -48,8 +48,9 @@ services:
     ports:
       - "8080:8080"
     environment:
-      # expo start 在容器启动时读取并内联进 bundle（运行时生效）
-      - EXPO_PUBLIC_API_BASE_URL=http://192.168.1.100:8000
+      # expo start 在容器启动时读取并内联进 bundle（运行时生效）。
+      # 浏览器直连后端：填用户网络可达的 api 地址（手机 Expo Go 联调填电脑局域网 IP:8000）
+      - EXPO_PUBLIC_API_BASE_URL=${EXPO_PUBLIC_API_BASE_URL:-http://localhost:8000}
     depends_on:
       - api
 

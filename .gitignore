@@ -58,3 +58,11 @@ backend/output/
 /start.bat
 /stop.bat
 deploy.env
+
+# 本地素材/答辩/视频工具目录（含个人与演示资料，不进公开仓库）
+/素材/
+/答辩材料/
+/deck/
+/video/
+# 内部部署信息（脱敏前的原始记录）
+/docs/internal-notes.local.md

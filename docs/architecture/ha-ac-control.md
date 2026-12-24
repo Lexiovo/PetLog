@@ -85,7 +85,7 @@ flowchart TB
 | 账号安全 | 后端 env 只在服务器；演示后可改密码 |
 
 **待办**：
-- [ ] 过网关同学：申请/准备小米演示账号，跑 `python -m scripts.xiaomi_probe` 拿空调伴侣 did 填入 `.env`
-- [ ] 过网关同学：探针 `--on/--off` 验证真实控制 + 米家 App 同步，确认 siid/piid 默认值是否适用
+- [ ] 设备账号负责人：申请/准备小米演示账号，跑 `python -m scripts.xiaomi_probe` 拿空调伴侣 did 填入 `.env`
+- [ ] 设备账号负责人：探针 `--on/--off` 验证真实控制 + 米家 App 同步，确认 siid/piid 默认值是否适用
 - [ ] （可选）购置小米温湿度计接入真实传感数据；（可选）`CLIMATE_AI=deepseek` 联调
-- [ ] 云端同学：内网部署平台发布时把 XIAOMI_* 环境变量配到后端应用（见 docs/deploy.md）
+- [ ] 云端负责人：内网部署平台发布时把 XIAOMI_* 环境变量配到后端应用（见 docs/deploy.md）

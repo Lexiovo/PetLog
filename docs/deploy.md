@@ -32,9 +32,9 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:////app/data/petlog.db` | **已定：SQLite + 挂载磁盘**（MySQL 成本高放弃）。路径必须落在磁盘挂载点（如 `/app/data/`），放容器内重建即丢；未来上 MySQL 只改此 URL |
-| `VLOG_OUTPUT_DIR` | `/app/data/vlogs`（后端镜像） | 集锦 MP4 的持久化目录；内部部署平台 需将数据盘挂载到 `/app/data`。每个账号的文件位于其子目录。 |
+| `VLOG_OUTPUT_DIR` | `/app/data/vlogs`（后端镜像） | 集锦 MP4 的持久化目录；内部部署平台需将数据盘挂载到 `/app/data`。每个账号的文件位于其子目录。 |
 | `AI_PROVIDER` | `mock` | mock（规则引擎）/ deepseek（LLM，已接 MiMo）；生产填 deepseek |
-| `DEEPSEEK_API_KEY` | 空 | **已就绪：小米内部 MiMo**（`xiaomi/mimo-v2.6-pro`，base `https://llm-gateway.example.internal/v1`，OpenAI 兼容 chat/completions 实测通过）。Key 仅后端持有不进 bundle，问过网关同学/网关同学取 |
+| `DEEPSEEK_API_KEY` | 空 | **LLM 网关 key（MiMo，OpenAI 兼容 chat/completions 实测通过；模型 `xiaomi/mimo-v2.6-pro`）**。Key 仅后端持有不进 bundle，向 LLM 网关管理员申请；网关地址见内部部署记录 |
 | `DEEPSEEK_BASE_URL` | `https://api.deepseek.com` | OpenAI 兼容地址 |
 | `DEEPSEEK_MODEL` | `deepseek-chat` | 模型名 |
 | `HA_BASE_URL` / `HA_TOKEN` / `HA_AC_ENTITY_ID` | 空 | ~~Home Assistant~~（方案 C 已弃用，保留不影响运行） |
@@ -44,7 +44,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 | `XIAOMI_SENSOR_DID` | 空 | 传感器 did（可选）：温湿度计/空气净化器均可（siid/piid 按 model 自动映射，如 xiaomi.airp.ua3 已验证） |
 | `CLIMATE_AI` | `rule` | AI 联动判断：rule / deepseek |
 | `CLIMATE_ON_THRESHOLD` / `CLIMATE_TARGET_TEMP` | 28 / 26 | 联动阈值与设定温度 |
-| `JWT_SECRET` | `dev-secret-REDACTED` | **邮箱登录 JWT 签名密钥，生产必须覆盖**（泄漏 = 可伪造登录态） |
+| `JWT_SECRET` | 空（启动时随机生成） | **生产必填**：邮箱登录 JWT 签名密钥（泄漏 = 可伪造登录态）。生成：`python -c "import secrets;print(secrets.token_hex(32))"`；留空仅限本地开发（重启后登录态失效） |
 | `JWT_TTL_SECONDS` | `604800` | 登录有效期（秒），默认 7 天 |
 | `PBKDF2_ITERATIONS` | `260000` | 密码哈希轮数（PBKDF2-HMAC-SHA256），一般不用改 |
 | `QUOTA_INSIGHT_PER_DAY` / `QUOTA_CLIMATE_PER_DAY` | 10 / 30 | AI 功能每日配额（每人每天，服务端代理成本闸门） |
@@ -62,7 +62,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 
 ## 4. 内网部署平台操作 checklist
 
-1. **登录平台**（地址/账号：向云端同学或导师获取）
+1. **登录平台**（地址/账号：向平台管理员或导师获取）
 2. **镜像构建/推送**：
    ```bash
    docker build -t <registry>/petlog-api:latest ./backend
@@ -72,7 +72,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
    ```
 3. **创建应用**：api 与 web 各建一个（或按平台规范一个应用两个组件）
 4. **配置环境变量**：api 配上表变量（生产 `AI_PROVIDER=deepseek` 时务必配 key）；web 配 `EXPO_PUBLIC_API_BASE_URL` 为 api 的内网访问地址
-5. **存储**：已定 SQLite + 挂载磁盘（云端同学申请磁盘）→ `DATABASE_URL=sqlite:////<磁盘挂载点>/petlog.db`；⚠️ 文件必须在挂载点上，容器重建不丢；SQLite 仅限单实例部署
+5. **存储**：已定 SQLite + 挂载磁盘（向平台方申请磁盘）→ `DATABASE_URL=sqlite:////<磁盘挂载点>/petlog.db`；⚠️ 文件必须在挂载点上，容器重建不丢；SQLite 仅限单实例部署
 6. **健康检查**：api 配 `GET /api/health`
 7. **端口/域名**：按平台流程申请，记下 api 与 web 的最终访问地址
 8. **发布后验证**：手机 Expo Go / 浏览器打开 web 地址 → 控制台确认 data source 是 backend → 健康档案增删改一条记录 → 刷新仍在（数据已落库）
@@ -84,7 +84,7 @@ open http://localhost:8080              # 档案页应显示后端种子数据
 - **设备绑定（第二批）**：`/api/devices` 管理账号自己的设备（camera/ac_partner/sensor），宠物↔设备绑定同账号校验、一台设备可绑多只宠物；**空调控制**要求账号绑定 ac_partner 或为测试账号；温湿度优先从绑定的传感器（小米温湿度计）经米家云读取
 - **CORS**：后端开发期放开全部来源；正式上线建议在 `backend/app/main.py` 把 `allow_origins` 收紧为 web 的实际域名
 - **SQLite → MySQL**：models.py 用标准 SQL 类型，切换只改 `DATABASE_URL`；无旧数据迁移需求（当前只有演示数据）
-- **分工边界**：云端 API 部署/网关策略以云端同学的云端任务为准，本手册的平台操作可与他合并为一次发布
+- **分工边界**：云端 API 部署/网关策略以云端负责人的任务为准，本手册的平台操作可与其合并为一次发布
 
 ## 6. 集锦从旧 Pod 的临时目录迁移
 
@@ -97,11 +97,17 @@ df -T /app/data/vlogs
 ls -lh /app/data/vlogs/usr_demo/
 ```
 
-`df -T` 应显示 `/app/data` 的 共享存储 挂载；确认旧 MP4 已复制，再发布新后端镜像。其他账号按相同目录结构复制。历史记录对应的 MP4 若早已丢失，只能重新生成；后端会从可播放列表中隐藏这类失效记录，数据库记录本身不删除。
+`df -T` 应显示 `/app/data` 的共享存储挂载；确认旧 MP4 已复制，再发布新后端镜像。其他账号按相同目录结构复制。历史记录对应的 MP4 若早已丢失，只能重新生成；后端会从可播放列表中隐藏这类失效记录，数据库记录本身不删除。
 
 ## 7. 后端镜像快速构建
 
-内部部署平台 当前的“全局缓存”只覆盖 pip/npm 等目录，镜像构建命令没有开启 Kaniko 层缓存。`backend/Dockerfile` 因此固定复用已成功构建、包含 ffmpeg 和现有 Python 依赖的 `petlog-api:staging-REDACTED`，后续构建只校验依赖并复制应用代码，不再执行 `apt-get`。这份基础镜像需保留在 内部镜像仓库 中；若修改 `backend/requirements.txt`，先准备包含新依赖的基础镜像并更新 Dockerfile 的 `FROM`，构建时的离线依赖检查会阻止缺包镜像上线。
+内部构建平台的“全局缓存”只覆盖 pip/npm 等目录，镜像构建命令没有开启层缓存，直接从基础镜像构建会反复下载 ffmpeg。为加速可复用已构建好、包含 ffmpeg 和现有 Python 依赖的预构建基础镜像（保存在内部镜像仓库，地址见内部部署记录）：
+
+```bash
+docker build --build-arg BASE_IMAGE=<预构建基础镜像> --build-arg PREBUILT=1 -t <registry>/petlog-api:latest ./backend
+```
+
+`PREBUILT=1` 时不访问软件源、离线校验依赖：`backend/requirements.txt` 若有变化，构建立即失败——先准备包含新依赖的基础镜像再更新 `BASE_IMAGE`。默认构建（不传 build-arg）走 `python:3.12-slim` + 安装 ffmpeg + pip 在线装依赖，可从公开仓库直接构建。
 
 ## 8. 消息推送配置（App 内消息 + 飞书群机器人）
 

@@ -13,7 +13,7 @@ npx expo start
 
 | 预览方式 | 操作 |
 | --- | --- |
-| **浏览器**（边写边看） | 终端里按 `w`，或打开 http://************** ***************@petlog.app` 或 `test1~5@petlog.com`，密码统一 `petlog123`。
+| **浏览器**（边写边看） | 终端里按 `w`，或打开 http://localhost:8080 。测试账号 `demo@petlog.app` 或 `test1~5@petlog.com`，密码统一 `petlog123`。 |
 | **真机**（最接近成品） | 手机装 **Expo Go**（应用商店搜），用它扫终端里的二维码 |
 | **安卓模拟器** | 装好 Android Studio 开模拟器后按 `a` |
 
@@ -28,7 +28,7 @@ petlog/
 │  ├─ app/                    #   main / config / models / schemas / seed
 │  │  ├─ routers/             #   auth / pets / health / care 接口
 │  │  └─ services/            #   insight(AI 分析) / xiaomi_cloud(米家云) / quota(配额) / ratelimit
-│  ├─ tests/                  #   pytest 38 例
+│  ├─ tests/                  #   pytest 175 例
 │  └─ scripts/xiaomi_probe.py #   米家设备探针（查 did / 验证真实控制）
 ├─ docs/                      # deploy.md 部署手册 · architecture/ha-ac-control.md 空调方案
 ├─ src/
@@ -66,7 +66,7 @@ cd .. && EXPO_PUBLIC_API_BASE_URL=http://localhost:8000 npx expo start
 # 手机 Expo Go 联调：把地址换成电脑局域网 IP，如 http://192.168.1.100:8000
 ```
 
-- 接口测试：`cd backend && python -m pytest tests/`（34 例）
+- 接口测试：`cd backend && python -m pytest tests/`（175 例）
 - **测试账号**（密码统一 `petlog123`）：`demo@petlog.app`、`test1@petlog.com` ~ `test5@petlog.com`，首次建库自动种子
 - **AI 配额**：健康分析 10 次/人/天、AI 联动 30 次/人/天（服务端代理成本闸门），测试账号 ×5；超限返回 429 中文提示
 - Docker 一键起前后端：`docker compose up --build`（api:8000 / web:8080）

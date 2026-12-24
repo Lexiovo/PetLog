@@ -38,7 +38,7 @@ streams:
     - xiaomi://<账号ID>:cn@<摄像头IP>?did=<did>&model=<型号>
 
 bin:
-  ffmpeg: D:\PetLog\ffmpeg\ffmpeg.exe
+  ffmpeg: C:\tools\ffmpeg\ffmpeg.exe
 ```
 
 ### go2rtc.yaml（通用 RTSP 摄像头，如萤石/TP-Link）
@@ -48,7 +48,7 @@ streams:
   camera1: rtsp://user:pass@<摄像头IP>:554/stream1
 
 bin:
-  ffmpeg: D:\PetLog\ffmpeg\ffmpeg.exe
+  ffmpeg: C:\tools\ffmpeg\ffmpeg.exe
 ```
 
 > `bin.ffmpeg` 必须配：摄像头输出 H265，前端 `<Image>` 只能看 JPEG，go2rtc 要靠 ffmpeg 把 H265 转成 JPEG。

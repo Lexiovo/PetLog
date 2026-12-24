@@ -39,7 +39,7 @@
 ```bash
 # backend/.env
 MIMO_API_KEY=sk-xxx          # 多模态 LLM API Key（只存后端）
-MIMO_BASE_URL=https://llm-gateway.example.internal
+MIMO_BASE_URL=               # LLM 网关地址（OpenAI 兼容 base URL），按环境配置
 MIMO_MODEL=xiaomi/mimo-v2-omni
 TEST_VIDEO_PATH=             # 测试视频路径（空则自动查找 videos/test2.mp4）
 QUOTA_VLOG_PER_DAY=1        # （已移除：集锦生成不限次数，LLM 成本由 LLM_DAILY_BUDGET 硬顶）
