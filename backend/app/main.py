@@ -41,9 +41,6 @@ async def lifespan(app: FastAPI):
         db.close()
     if settings.DEMO_VLOG_HISTORY_SEED != "0":
         threading.Thread(target=_seed_vlog_history_background, daemon=True).start()
-    if settings.JWT_SECRET == "dev-secret-REDACTED":
-        # 泄漏默认密钥 = 任何人可伪造登录 token；部署平台必须覆盖 JWT_SECRET
-        logger.warning("⚠️ JWT_SECRET 仍是默认值！生产环境必须通过环境变量覆盖（见 docs/deploy.md）")
     yield
 
 

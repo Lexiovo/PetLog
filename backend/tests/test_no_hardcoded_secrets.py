@@ -8,6 +8,7 @@ import re
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
+REPO_ROOT = BACKEND.parent  # 仓库根目录脚本（如 push_watchdog.py）也在扫描范围
 # 只扫源码与配置，不扫 .env（.env 本来就是放密钥的地方，且已 gitignore）
 SCAN_DIRS = ["app", "scripts", "tests"]
 SCAN_EXTS = {".py", ".yml", ".yaml", ".toml", ".cfg", ".ini"}
@@ -24,11 +25,12 @@ SECRET_PATTERNS = [
 def test_no_hardcoded_secrets_in_source():
     """源码里不得出现形似真实凭据的字符串。"""
     offenders = []
-    for d in SCAN_DIRS:
-        root = BACKEND / d
+    scan_roots = [BACKEND / d for d in SCAN_DIRS] + [REPO_ROOT]
+    for root in scan_roots:
         if not root.exists():
             continue
-        for f in root.rglob("*"):
+        candidates = root.rglob("*") if root != REPO_ROOT else root.glob("*.py")
+        for f in candidates:
             if f.suffix not in SCAN_EXTS or not f.is_file():
                 continue
             if "__pycache__" in f.parts:
@@ -39,7 +41,7 @@ def test_no_hardcoded_secrets_in_source():
                     continue  # 测试/示例里的假值放行
                 for pat, label in SECRET_PATTERNS:
                     if pat.search(line):
-                        offenders.append(f"{f.relative_to(BACKEND)}:{i}  {label}")
+                        offenders.append(f"{f.relative_to(REPO_ROOT)}:{i}  {label}")
     assert not offenders, (
         "发现硬编码凭据（应改为环境变量）：\n  " + "\n  ".join(offenders)
     )

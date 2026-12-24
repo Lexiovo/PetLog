@@ -1,5 +1,7 @@
 """应用配置：环境变量优先，缺省项从 backend/.env 读取（stdlib 实现，零依赖）。"""
+import logging
 import os
+import secrets
 from pathlib import Path
 
 
@@ -19,6 +21,14 @@ def _load_env_file(path: Path) -> None:
 
 
 _load_env_file(Path(__file__).resolve().parent.parent / ".env")
+
+
+def _ephemeral_secret() -> str:
+    """未配置 JWT_SECRET 时生成一次性随机密钥（进程重启后登录态失效），并告警。"""
+    logging.getLogger("petlog.config").warning(
+        "⚠️ JWT_SECRET 未配置：已生成随机密钥，重启后登录态失效；生产必须配置 JWT_SECRET（见 docs/deploy.md）"
+    )
+    return secrets.token_hex(32)
 
 
 class Settings:
@@ -54,8 +64,9 @@ class Settings:
     XIAOMI_SENSOR_HUM_PIID: int = int(os.getenv("XIAOMI_SENSOR_HUM_PIID", "2"))
 
     # ---------------------------------------------------------------- 邮箱密码登录
-    # 生产必须覆盖 JWT_SECRET；凭证只存后端，前端只拿 token
-    JWT_SECRET: str = os.getenv("JWT_SECRET", "dev-secret-REDACTED")
+    # JWT 签名密钥：生产必配 JWT_SECRET 环境变量（泄漏 = 可伪造登录态）。
+    # 留空则启动时随机生成：仅限本地开发，进程重启后登录态失效。
+    JWT_SECRET: str = os.getenv("JWT_SECRET", "") or _ephemeral_secret()
     JWT_TTL_SECONDS: int = int(os.getenv("JWT_TTL_SECONDS", str(60 * 60 * 24 * 7)))  # 7 天
     PBKDF2_ITERATIONS: int = int(os.getenv("PBKDF2_ITERATIONS", "260000"))
 
@@ -79,7 +90,7 @@ class Settings:
     # /v1/chat/completions 与 /anthropic/v1/messages，所以配一把就够用。
     # 需要分开计费/换账号时，再单独配 MIMO_API_KEY 覆盖。
     MIMO_API_KEY: str = os.getenv("MIMO_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
-    MIMO_BASE_URL: str = os.getenv("MIMO_BASE_URL", "https://llm-gateway.example.internal")
+    MIMO_BASE_URL: str = os.getenv("MIMO_BASE_URL", "")  # LLM 网关地址（OpenAI 兼容 base URL），按环境配置
     MIMO_MODEL: str = os.getenv("MIMO_MODEL", "xiaomi/mimo-v2-omni")
     MIMO_TIMEOUT: float = float(os.getenv("MIMO_TIMEOUT", "60"))
 
@@ -149,8 +160,8 @@ class Settings:
     CLIMATE_AI: str = os.getenv("CLIMATE_AI", "rule")  # rule（阈值规则）| deepseek（LLM 判断）
 
     # ---------------------------------------------------------------- 视频流（SRS）
-    # SRS 的 http_server 地址（云服务器 IP 可能变化，改环境变量即可，不用改代码）
-    SRS_HTTP: str = os.getenv("SRS_HTTP", "http://" + "192.168.1.100" + ":8080")
+    # SRS 的 http_server 地址（如 http://<服务器地址>:8080），按环境变量配置
+    SRS_HTTP: str = os.getenv("SRS_HTTP", "")
 
 
 settings = Settings()

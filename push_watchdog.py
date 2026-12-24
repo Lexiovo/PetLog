@@ -2,16 +2,18 @@
 
 用法：python push_watchdog.py
 监控逻辑：ffmpeg 进程退出，或 SRS 里没有 test 流，就自动重启推流。
+
+⚠️ 摄像头 RTSP 账号密码走环境变量 CAM_RTSP_URL，绝不写进代码/仓库。
 """
 import os
 import subprocess
 import time
 import urllib.request
 
-FFMPEG = r"D:\PetLog\ffmpeg\ffmpeg.exe"
-CAM_IP = os.getenv("CAM_HOST", "192.168.1.101")
-SRS_IP = os.getenv("SRS_HOST", "192.168.1.100")
-RTSP_URL = f"rtsp://admin:REDACTED_PASSWORD@{CAM_IP}:554/stream1"
+FFMPEG = os.getenv("FFMPEG", "ffmpeg")
+SRS_IP = os.getenv("SRS_HOST", "127.0.0.1")
+# 完整 RTSP 地址（含账号密码）：rtsp://user:pass@<摄像头IP>:554/stream1
+RTSP_URL = os.getenv("CAM_RTSP_URL", "rtsp://user:pass@127.0.0.1:554/stream1")
 RTMP_URL = f"rtmp://{SRS_IP}:1935/live/test"
 SRS_API = f"http://{SRS_IP}:1985/api/v1/streams/"
 
