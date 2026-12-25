@@ -4,7 +4,7 @@ import tempfile
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 # 先定 DB 再 import app（config 在 import 时读 env）
@@ -37,12 +37,24 @@ os.close(_fd2)
 os.unlink(_vlog_dir)
 os.environ["VLOG_OUTPUT_DIR"] = _vlog_dir
 
-from app.db import Base, get_db  # noqa: E402
+from app.db import Base, engine as app_engine, get_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.seed import seed_if_empty  # noqa: E402
 
 engine = create_engine(os.environ["DATABASE_URL"], connect_args={"check_same_thread": False})
 TestingSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def _enable_sqlite_fk(dbapi_conn, _record):
+    """SQLite 默认不校验外键，Postgres 校验——测试必须打开它，
+    让外键/顺序类问题在本地就炸出来（踩过：seed 插入顺序 bug 到 PG 才爆）。"""
+    cur = dbapi_conn.cursor()
+    cur.execute("PRAGMA foreign_keys=ON")
+    cur.close()
+
+
+event.listen(engine, "connect", _enable_sqlite_fk)
+event.listen(app_engine, "connect", _enable_sqlite_fk)
 
 
 @pytest.fixture(autouse=True)

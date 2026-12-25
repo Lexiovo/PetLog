@@ -166,6 +166,9 @@ def seed_if_empty(db: Session) -> None:
 
     for p in PETS:
         db.add(models.Pet(**p))
+        # Postgres 外键是立即校验的：先让 pet 真正落库，再插它的关联数据。
+        # （SQLite 默认不查外键，这个问题在本地测试里永远露不出来）
+        db.flush()
         db.add(models.HealthProfile(pet_id=p["id"], insight=INSIGHTS[p["id"]]))
         for i, m in enumerate(PRESET_MODULES):
             db.add(models.HealthModule(pet_id=p["id"], sort_order=i, **m))
