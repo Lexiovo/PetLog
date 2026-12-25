@@ -1,6 +1,7 @@
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
 sqlalchemy==2.0.36
+psycopg2-binary==2.9.10  # PostgreSQL 驱动（Vercel/云端用托管 PG 时需要；本地 SQLite 不用）
 pydantic==2.10.4
 PyJWT==2.10.1
 httpx==0.28.1

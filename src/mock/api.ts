@@ -6,7 +6,7 @@
  * 已接后端：健康档案 / 看护 / 宠物 / 设备 / AI 工具箱 / 消息推送（App 内 + 飞书）。
  * Vlog 生成走后端，Vlog 列表仍为本地 mock。
  */
-import { API_BASE_URL, http, httpJson, isRemote } from '../api/client';
+import { API_BASE_URL, API_FETCH_BASE, http, httpJson, isRemote } from '../api/client';
 import {
   AuthPersist,
   clearAuth,
@@ -89,7 +89,7 @@ function mapVlog(r: VlogRecordWire): Vlog {
     pushed: r.pushed ?? false,
     cover: r.cover ?? '🎬',
     featured: r.featured ?? false,
-    videoUrl: r.videoUrl ? `${API_BASE_URL}${r.videoUrl}` : undefined, // 完整 URL，直接喂播放器
+    videoUrl: r.videoUrl ? `${API_FETCH_BASE}${r.videoUrl}` : undefined, // 完整 URL，直接喂播放器
     clips: r.clips ?? [],
   };
 }
@@ -715,7 +715,7 @@ export const api = {
   async exportHealthPdf(petId: string): Promise<void> {
     if (isRemote() && typeof document !== 'undefined') {
       const token = (await import('../api/authToken')).getAuthToken();
-      const res = await fetch(`${API_BASE_URL}/api/pets/${petId}/export`, {
+      const res = await fetch(`${API_FETCH_BASE}/api/pets/${petId}/export`, {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) throw new Error('导出失败，请稍后重试');

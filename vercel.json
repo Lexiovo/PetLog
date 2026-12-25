@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "web": {
+      "root": ".",
+      "framework": "other",
+      "buildCommand": "npx expo export --platform web",
+      "outputDirectory": "dist"
+    },
+    "api": {
+      "root": "backend/",
+      "entrypoint": "app.main:app",
+      "functions": {
+        "**/*.py": {
+          "maxDuration": 60,
+          "excludeFiles": "{tests/**,videos/**,output/**,scripts/**,**/*.mp4}"
+        }
+      }
+    }
+  },
+  "rewrites": [
+    { "source": "/live/(.*)", "destination": { "service": "api" } },
+    { "source": "/api/(.*)", "destination": { "service": "api" } },
+    { "source": "/(.*)", "destination": { "service": "web" } }
+  ]
+}

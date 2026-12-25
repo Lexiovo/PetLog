@@ -6,6 +6,8 @@
 import { getAuthToken } from './authToken';
 
 export const API_BASE_URL: string = process.env.EXPO_PUBLIC_API_BASE_URL || '';
+// fetch 用的前缀：支持完整地址（http://host:8000）或 "/"（同源部署，如 Vercel）
+export const API_FETCH_BASE: string = API_BASE_URL.replace(/\/+$/, '');
 
 /** 是否走真实后端。 */
 export function isRemote(): boolean {
@@ -14,7 +16,7 @@ export function isRemote(): boolean {
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const token = getAuthToken();
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await fetch(`${API_FETCH_BASE}${path}`, {
     headers: {
       'Content-Type': 'application/json',
       // 登录态由 api.ts 写入 authToken；未登录则不带（公开接口仍可用）
