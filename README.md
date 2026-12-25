@@ -1,5 +1,7 @@
 # PetLog · AI 原生宠物生态 App
 
+[![CI](https://github.com/Lexiovo/PetLog/actions/workflows/ci.yml/badge.svg)](https://github.com/Lexiovo/PetLog/actions/workflows/ci.yml)
+
 由原型 `index.html` 开发的 React Native + Expo 真 App。改代码即热更新，无需重新编译。
 
 ## 快速开始
