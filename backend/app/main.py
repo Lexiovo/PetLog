@@ -32,13 +32,19 @@ def _seed_vlog_history_background() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    migrate_schema(engine)  # 旧库补列/回填归属（create_all 不给已有表加列）
-    db = SessionLocal()
     try:
-        seed_if_empty(db)
-    finally:
-        db.close()
+        Base.metadata.create_all(bind=engine)
+        migrate_schema(engine)  # 旧库补列/回填归属（create_all 不给已有表加列）
+        db = SessionLocal()
+        try:
+            seed_if_empty(db)
+        finally:
+            db.close()
+        logger.info("数据库初始化完成")
+    except Exception as e:
+        # 建表失败不拖死整个启动：健康检查照常响应，数据接口会报错并留日志
+        #（serverless 冷启动有硬超时，DB 卡住 = 整个函数被杀）
+        logger.error(f"数据库初始化失败（服务继续运行，数据接口暂不可用）: {e}")
     if settings.DEMO_VLOG_HISTORY_SEED != "0":
         threading.Thread(target=_seed_vlog_history_background, daemon=True).start()
     yield
