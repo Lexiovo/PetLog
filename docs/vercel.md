@@ -9,7 +9,7 @@
 
 | 服务 | root | 说明 |
 |---|---|---|
-| `web` | `.`（仓库根） | `npx expo export --platform web` 静态产物 |
+| `web` | `.`（仓库根） | `npx expo export --platform web` 静态产物。`framework` 填 `vite`：Vercel 的合法枚举里没有 "other"/"expo"，显式钉一个静态前端类 slug 可跳过自动探测（否则根目录 Dockerfile 会被误判成 Container），构建命令与产物目录以本配置为准 |
 | `api` | `backend/` | FastAPI，入口 `app.main:app`——与本地 `uvicorn app.main:app` 完全一致，零代码分叉 |
 
 路由（`vercel.json` 顶层 rewrites）：`/api/*` 与 `/live/*` → api 服务；其余 → web 服务。**同域**：前端 `EXPO_PUBLIC_API_BASE_URL=/`，没有 CORS、没有混合内容问题，预览部署也不用改地址。

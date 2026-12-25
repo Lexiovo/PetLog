@@ -3,12 +3,13 @@
   "services": {
     "web": {
       "root": ".",
-      "framework": "other",
+      "framework": "vite",
       "buildCommand": "npx expo export --platform web",
       "outputDirectory": "dist"
     },
     "api": {
       "root": "backend/",
+      "framework": "fastapi",
       "entrypoint": "app.main:app",
       "functions": {
         "**/*.py": {
