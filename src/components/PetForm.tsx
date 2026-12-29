@@ -5,6 +5,7 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Pet } from '../mock/types';
+import { api } from '../mock/api';
 import { colors, radius } from '../theme';
 import { Avatar, isImageSource, pickAvatarImage } from './Avatar';
 import { Icon } from './Icon';
@@ -64,16 +65,17 @@ export function PetForm({
 
   const valid = draft.name.trim().length > 0 && draft.breed.trim().length > 0;
 
-  /** 相册选一张设为宠物头像（存进 avatar 字段，与图标名同槽位）。 */
+  /** 相册选一张设为宠物头像：上传到文件存储后把取流地址写进 avatar 字段。 */
   async function onPickAvatar() {
     if (picking) return;
     setPicking(true);
     try {
-      const uri = await pickAvatarImage();
-      if (uri) {
-        setDraft((d) => ({ ...d, avatar: uri }));
-        toast('头像已更新', 'check');
-      }
+      const picked = await pickAvatarImage();
+      if (!picked) return;
+      // 接后端：文件本体传 Blob，字段里只留地址；mock 模式由 api 回落 data URI
+      const { avatar } = await api.uploadAvatar(picked);
+      setDraft((d) => ({ ...d, avatar }));
+      toast('头像已更新', 'check');
     } catch (e) {
       toast(e instanceof Error ? e.message : '选图失败，请重试');
     } finally {

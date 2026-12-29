@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .migrate import migrate_schema
-from .routers import ai_tools, auth, care, devices, health, live, mi, notifications, pets, vlog
+from .routers import ai_tools, auth, care, devices, files, health, live, mi, notifications, pets, vlog
 from .seed import ensure_demo_vlog_history, seed_if_empty
 
 logger = logging.getLogger("petlog")
@@ -65,6 +65,7 @@ app.add_middleware(
 
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(pets.router, prefix="/api", tags=["pets"])
+app.include_router(files.router, prefix="/api", tags=["files"])
 app.include_router(health.router, prefix="/api", tags=["health"])
 app.include_router(care.router, prefix="/api", tags=["care"])
 app.include_router(devices.router, prefix="/api", tags=["devices"])

@@ -24,6 +24,7 @@ from ..schemas import (
     UserUpdateIn,
 )
 from ..services import mailer, ratelimit
+from ..services.blob import avatar_out, pathname_from_avatar_url
 
 router = APIRouter()
 
@@ -37,7 +38,7 @@ def _client_ip(req: Request) -> str:
 
 
 def user_out(u: models.User) -> UserOut:
-    return UserOut(id=u.id, email=u.email, name=u.name, avatar=u.avatar)
+    return UserOut(id=u.id, email=u.email, name=u.name, avatar=avatar_out(u.avatar))
 
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -162,7 +163,7 @@ def update_me(
     if body.avatar is not None:
         if len(body.avatar) > 200_000:
             raise HTTPException(400, "头像图片过大")
-        user.avatar = body.avatar
+        user.avatar = pathname_from_avatar_url(body.avatar)
     db.commit()
     return user_out(user)
 

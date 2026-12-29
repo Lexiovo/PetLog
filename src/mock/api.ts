@@ -6,7 +6,7 @@
  * 已接后端：健康档案 / 看护 / 宠物 / 设备 / AI 工具箱 / 消息推送（App 内 + 飞书）。
  * Vlog 生成走后端，Vlog 列表仍为本地 mock。
  */
-import { API_BASE_URL, API_FETCH_BASE, http, httpJson, isRemote } from '../api/client';
+import { API_BASE_URL, API_FETCH_BASE, http, httpForm, httpJson, isRemote } from '../api/client';
 import {
   AuthPersist,
   clearAuth,
@@ -527,6 +527,32 @@ export const api = {
     }
     await store.ready;
     store.deletePet(id);
+  },
+
+  /**
+   * 上传宠物头像：文件本体存 Vercel Blob，返回的 avatar 可直接写进 Pet.avatar。
+   * 本地 mock 模式没有后端可传，回落成 data URI 塞字段里（演示可用，不落盘）。
+   */
+  async uploadAvatar(file: {
+    uri: string;
+    mimeType: string;
+    fileName: string;
+    base64?: string;
+  }): Promise<{ avatar: string }> {
+    if (isRemote()) {
+      const form = new FormData();
+      // RN 的 FormData 认识 { uri, name, type }，会把文件本体传上去
+      form.append('file', {
+        uri: file.uri,
+        name: file.fileName,
+        type: file.mimeType,
+      } as unknown as Blob);
+      return httpForm<{ avatar: string }>('/api/avatars', form);
+    }
+    if (!file.base64) {
+      throw new Error('图片读取失败，请换一张再试');
+    }
+    return { avatar: `data:${file.mimeType};base64,${file.base64}` };
   },
 
   // ---------------------------------------------------------------- Device 写

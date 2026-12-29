@@ -191,12 +191,13 @@ export function MeScreen() {
     }
   }
 
-  /** 账户头像：相册选一张 → 写回当前账号资料。 */
+  /** 账户头像：相册选一张 → 传到文件存储 → 把取流地址写回当前账号资料。 */
   async function onPickMyAvatar() {
     try {
-      const uri = await pickAvatarImage();
-      if (!uri) return;
-      await updateUser({ avatar: uri });
+      const picked = await pickAvatarImage();
+      if (!picked) return;
+      const { avatar } = await api.uploadAvatar(picked);
+      await updateUser({ avatar });
       toast('头像已更新', 'check');
     } catch (e) {
       toast(e instanceof Error ? e.message : '选图失败，请重试');

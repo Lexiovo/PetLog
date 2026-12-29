@@ -32,6 +32,11 @@ class PetOut(PetIn):
     id: str
 
 
+class AvatarUploadOut(CamelModel):
+    """上传头像的返回：avatar 可直接写进 Pet.avatar。"""
+    avatar: str
+
+
 # ---------------------------------------------------------------- Health
 class WeightEntryOut(CamelModel):
     date: str

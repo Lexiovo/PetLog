@@ -16,6 +16,7 @@ from ..models import (
 )
 from ..schemas import PetIn, PetOut
 from ..seed import PRESET_MODULES
+from ..services import blob
 from ..services.ownership import get_owned_pet
 
 router = APIRouter()
@@ -24,7 +25,8 @@ router = APIRouter()
 def pet_out(p: Pet) -> PetOut:
     return PetOut(
         id=p.id, name=p.name, species=p.species, breed=p.breed, sex=p.sex,
-        ageYears=p.age_years, weightKg=p.weight_kg, avatar=p.avatar, neutered=p.neutered,
+        ageYears=p.age_years, weightKg=p.weight_kg, avatar=blob.avatar_out(p.avatar),
+        neutered=p.neutered,
     )
 
 
@@ -57,7 +59,9 @@ def create_pet(
     p = Pet(
         user_id=user.id,
         name=body.name, species=body.species, breed=body.breed, sex=body.sex,
-        age_years=body.age_years, weight_kg=body.weight_kg, avatar=body.avatar,
+        age_years=body.age_years, weight_kg=body.weight_kg,
+        # 写入归一化：客户端可能把「读出来的取流地址」原样回传，存库只留干净的存储路径
+        avatar=blob.pathname_from_avatar_url(body.avatar),
         neutered=body.neutered,
     )
     db.add(p)
@@ -92,7 +96,7 @@ def update_pet(
     p.sex = body.sex
     p.age_years = body.age_years
     p.weight_kg = body.weight_kg
-    p.avatar = body.avatar
+    p.avatar = blob.pathname_from_avatar_url(body.avatar)
     p.neutered = body.neutered
     db.commit()
     return pet_out(p)
@@ -105,10 +109,14 @@ def delete_pet(
     user: models.User = Depends(auth.get_current_user),
 ):
     p = get_owned_pet(db, user, pet_id)
+    avatar_path = p.avatar  # commit 前取，删除后不再碰 ORM 对象
     # 关联数据一并清理（先子后父）
     for model in (HealthRecord, WeightEntry, HealthModule, HealthProfile,
                   Alert, TimelineEvent, CareStatus):
         db.query(model).filter_by(pet_id=pet_id).delete()
     db.delete(p)
     db.commit()
+    # 头像本体也删掉：Blob 里的孤儿文件没人会再引用（失败不影响主流程）
+    if blob.is_avatar_pathname(avatar_path):
+        blob.delete(avatar_path)
     return {"ok": True}

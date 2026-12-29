@@ -51,3 +51,47 @@ Services 的 `"root": "."` 若被拒绝（文档未明示支持），退回经�
 `import sys, os; sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "backend")); from app.main import app`，
 删掉 `services` 段，顶层加 `buildCommand`/`outputDirectory`，rewrites 目标改 `/api/index`。
 见 Vercel 文档 “Python functions in the /api directory”。
+
+## 文件存储（Vercel Blob）
+
+**数据库和文件存储的分工**：Neon 存「文件的档案信息」（谁的、哪天、存储路径），
+Blob 存「文件本体」。PetLog 用它存宠物头像与账户头像——数据库里的 `avatar` 字段只放
+`avatars/<user_id>/<uuid>.<ext>` 这样的路径，不放图片本体。
+
+### 接存储的三步套路（Vercel 通用）
+
+1. **建 store**：Storage → Create → Blob（`petlog-files`，**private** 区域 `iad1`）
+2. **发钥匙**：Vercel 自动把 `BLOB_READ_WRITE_TOKEN` 注入项目环境变量（三个环境都有）
+3. **代码用钥匙**：后端用 `vercel-blob` SDK 读写
+
+```python
+from vercel.blob import sync as blob   # 同步 API，配同步风格的 FastAPI 路由
+
+blob.put(pathname, data, access="private", content_type="image/jpeg")  # 上传
+body, ctype = blob.get(pathname, access="private")                     # 读取
+blob.delete(pathname)                                                  # 删除
+```
+
+> 注意 `delete_blob`/`head_blob` **不接受** `access` 参数，只有 `put_blob`/`get_blob` 要求
+> 且必须与 store 的 access 一致（这里是 `private`）。
+
+### 为什么不让前端直连 Blob
+
+私有 store 的文件不公开，且「谁能看」这道闸必须在我们自己的接口上（账号数据互不可见）。
+前端拿不到也不该拿到 Blob 凭据。链路是：
+
+```
+前端 <Image> → GET /api/files/<pathname>?token=<jwt> → 后端鉴权 + 归属校验 → 从 Blob 取出转发
+```
+
+`<Image>`/`<video>` 发不出自定义请求头，所以走 `?token=` 查询串（与 vlog 视频同一套规则，
+见 `src/api/client.ts` 的 `authedMediaUri`）。
+
+### avatar 字段的读写约定
+
+- **读**：库里是存储路径 → API 吐出取流地址 `/api/files/<pathname>`
+- **写**：客户端把取流地址原样回传也行，后端 `pathname_from_avatar_url` 归一回存储路径
+- **历史值**（emoji / 图标名 / data URI）原样存原样出，不受影响
+
+本地开发想跑上传功能：把 Vercel 项目 → Storage → `petlog-files` 的 `BLOB_READ_WRITE_TOKEN`
+填进 `backend/.env`；不填则上传/取流返回 503，其余功能照常。
