@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 
 from .. import auth, models
+from ..observability import record_business_event, span
 from ..schemas import AvatarUploadOut
 from ..services import blob
 
@@ -48,28 +49,39 @@ async def upload_avatar(
 
     文件本体进 Blob，数据库只存路径——两者的分工见 services/blob.py。
     """
-    content_type = (file.content_type or "").lower()
-    ext = ALLOWED_IMAGE_TYPES.get(content_type)
-    if ext is None:
-        raise HTTPException(422, "只支持 JPG / PNG / WebP / GIF 图片")
+    # 业务链路 trace：校验 → 对象存储写入 → 落库路径
+    with span(
+        "avatar.upload",
+        {"user.id": str(user.id), "http.request.content_type": file.content_type or ""},
+    ):
+        with span("avatar.validate"):
+            content_type = (file.content_type or "").lower()
+            ext = ALLOWED_IMAGE_TYPES.get(content_type)
+            if ext is None:
+                raise HTTPException(422, "只支持 JPG / PNG / WebP / GIF 图片")
 
-    data = await file.read()
-    if not data:
-        raise HTTPException(422, "图片内容为空")
-    if len(data) > MAX_UPLOAD_BYTES:
-        raise HTTPException(422, "图片太大，请压缩到 4MB 以内")
+            data = await file.read()
+            if not data:
+                raise HTTPException(422, "图片内容为空")
+            if len(data) > MAX_UPLOAD_BYTES:
+                raise HTTPException(422, "图片太大，请压缩到 4MB 以内")
 
-    pathname = blob.avatar_pathname(user.id, ext)
-    try:
-        stored = blob.put(pathname, data, content_type)
-    except RuntimeError as e:
-        # 本地没配 BLOB_READ_WRITE_TOKEN：给出可操作的提示而不是 500
-        raise HTTPException(503, str(e)) from e
-    except Exception as e:  # noqa: BLE001 - 存储侧错误统一转成接口错误
-        logger.error("头像上传失败 %s: %s", pathname, e)
-        raise HTTPException(502, "图片保存失败，请稍后重试") from e
+        pathname = blob.avatar_pathname(user.id, ext)
+        with span(
+            "storage.put_object",
+            {"storage.system": "vercel-blob", "storage.key": pathname},
+        ):
+            try:
+                stored = blob.put(pathname, data, content_type)
+            except RuntimeError as e:
+                # 本地没配 BLOB_READ_WRITE_TOKEN：给出可操作的提示而不是 500
+                raise HTTPException(503, str(e)) from e
+            except Exception as e:  # noqa: BLE001 - 存储侧错误统一转成接口错误
+                logger.error("头像上传失败 %s: %s", pathname, e)
+                raise HTTPException(502, "图片保存失败，请稍后重试") from e
 
-    return AvatarUploadOut(avatar=avatar_url(stored))
+        record_business_event("avatar.uploaded", bytes=len(data), content_type=content_type)
+        return AvatarUploadOut(avatar=avatar_url(stored))
 
 
 @router.get("/files/{path:path}")
@@ -78,17 +90,23 @@ def get_file(
     user: models.User = Depends(auth.get_current_user_media),
 ):
     """把私有 store 里的文件转发给已登录的用户（只给自己的）。"""
-    if not blob.is_safe_pathname(path):
-        raise HTTPException(404, "文件不存在")
-    if not blob.is_owned_pathname(path, user.id):
-        # 无权与不存在统一 404，不泄露他人资源是否存在
-        raise HTTPException(404, "文件不存在")
+    with span("file.fetch", {"storage.key": path, "user.id": str(user.id)}):
+        with span("authz.check_ownership"):
+            if not blob.is_safe_pathname(path):
+                raise HTTPException(404, "文件不存在")
+            if not blob.is_owned_pathname(path, user.id):
+                # 无权与不存在统一 404，不泄露他人资源是否存在
+                raise HTTPException(404, "文件不存在")
 
-    try:
-        body, content_type = blob.get(path)
-    except Exception:  # noqa: BLE001 - 文件丢失 / 存储侧故障都归到 404/502
-        logger.warning("取流失败 %s", path, exc_info=True)
-        raise HTTPException(404, "文件不存在") from None
+        with span(
+            "storage.get_object",
+            {"storage.system": "vercel-blob", "storage.key": path},
+        ):
+            try:
+                body, content_type = blob.get(path)
+            except Exception:  # noqa: BLE001 - 文件丢失 / 存储侧故障都归到 404/502
+                logger.warning("取流失败 %s", path, exc_info=True)
+                raise HTTPException(404, "文件不存在") from None
 
     # 私有文件不给浏览器缓存：换头像后要立刻看到新的
     return Response(

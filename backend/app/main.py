@@ -1,15 +1,17 @@
-"""PetLog 后端入口：FastAPI + CORS + 路由 + 种子。"""
+"""PetLog 后端入口：FastAPI + 可观测 + CORS + 路由 + 种子。"""
 import logging
 import threading
+import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import observability
 from .config import settings
 from .db import Base, SessionLocal, engine
 from .migrate import migrate_schema
-from .routers import ai_tools, auth, care, devices, files, health, live, mi, notifications, pets, vlog
+from .routers import ai_tools, auth, care, debug, devices, files, health, live, mi, notifications, pets, vlog
 from .seed import ensure_demo_vlog_history, seed_if_empty
 
 logger = logging.getLogger("petlog")
@@ -48,6 +50,8 @@ async def lifespan(app: FastAPI):
     if settings.DEMO_VLOG_HISTORY_SEED != "0":
         threading.Thread(target=_seed_vlog_history_background, daemon=True).start()
     yield
+    # serverless 进程可能随时被回收，退出前冲刷 trace/metric 缓冲
+    observability.shutdown()
 
 
 app = FastAPI(title="PetLog API", version="0.1.0", lifespan=lifespan)
@@ -63,6 +67,38 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+@app.middleware("http")
+async def observe_request(request: Request, call_next):
+    """请求级指标：请求量 / 错误率 / 延迟直方图 / 并发数。
+
+    只做旁路记录，任何异常都不改变业务响应。
+    """
+    observability.record_inflight(+1)
+    started = time.perf_counter()
+    status = 500
+    try:
+        response: Response = await call_next(request)
+        status = response.status_code
+        return response
+    except Exception as exc:
+        observability.record_business_event(
+            "http.unhandled_exception",
+            method=request.method,
+            path=request.url.path,
+        )
+        observability.record_exception(exc)
+        raise
+    finally:
+        duration_ms = (time.perf_counter() - started) * 1000
+        observability.record_request(
+            route=request.url.path,
+            method=request.method,
+            status=status,
+            duration_ms=duration_ms,
+        )
+        observability.record_inflight(-1)
+
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(pets.router, prefix="/api", tags=["pets"])
 app.include_router(files.router, prefix="/api", tags=["files"])
@@ -74,9 +110,16 @@ app.include_router(vlog.router, prefix="/api", tags=["vlog"])
 app.include_router(notifications.router, prefix="/api", tags=["notifications"])
 app.include_router(live.router, tags=["live"])
 app.include_router(mi.router, prefix="/api", tags=["mi-account"])
+app.include_router(debug.router, prefix="/api", tags=["debug"])
 
 
 @app.get("/api/health")
 def health_check():
     """部署健康检查（docs/deploy.md 的 checklist 用）。"""
     return {"ok": True, "service": "petlog-api"}
+
+
+# 可观测：必须在模块加载时完成 instrument（不能放 lifespan——那时 middleware 栈已固化，
+# FastAPIInstrumentor 只补丁 build_middleware_stack，不会自动重建）。
+# 放在文件末尾，确保所有 router / middleware 都注册完再埋点。
+observability.init(app, engine=engine)
